@@ -1,3 +1,9 @@
 # Bocetos y notas de trabajo locales
 .superpowers/
 .claude/launch.json
+
+# Dependencias, compilación y variables de entorno
+node_modules/
+dist/
+.env*
+!.env.example
