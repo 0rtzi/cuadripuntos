@@ -94,6 +94,7 @@ describe('votaciones abiertas', () => {
     await fireEvent.click(t.getByRole('button', { name: 'Sí' }))
     expect(t.getByRole('status')).toHaveTextContent('✓ Sí')
     expect(t.queryByRole('button', { name: 'No' })).not.toBeInTheDocument()
+    expect(t.getByRole('button', { name: 'Deshacer' })).toHaveAccessibleDescription('¿Añadimos Ruta de monte?')
     await vi.waitFor(() => expect(t.getByRole('button', { name: 'Deshacer' })).toHaveFocus())
     await vi.waitFor(() => expect(t.getByRole('button', { name: 'Deshacer' })).toHaveAttribute('aria-disabled', 'false'))
 
@@ -178,6 +179,27 @@ describe('votaciones abiertas', () => {
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 
+  test('si es el último voto y no se puede volver a cargar, el voto consta y el fallo se dice', async () => {
+    abiertas = [votacion({ han_votado: 7 })]
+    acciones.votar = () => {
+      acciones.votaciones_abiertas = () => fallo('TypeError: Failed to fetch', 0)
+      return respuesta(null)
+    }
+    render(App)
+    const t = await tarjeta()
+    await fireEvent.click(t.getByRole('button', { name: 'Sí' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No hay conexión.')
+    expect(t.getByRole('status')).toHaveTextContent('✓ Sí')
+    expect(screen.queryByText(/Se ha cerrado la votación/)).not.toBeInTheDocument()
+
+    delete acciones.votaciones_abiertas
+    abiertas = []
+    ultimas = [cerrada()]
+    await fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    await vi.waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(screen.getByRole('list', { name: 'Últimas votaciones' })).toHaveTextContent('✓ Aprobada: 6 sí, 2 no.')
+  })
+
   test('si ya estaba cerrada, lo explica y vuelve a cargar', async () => {
     acciones.votar = () => {
       abiertas = []
@@ -197,9 +219,22 @@ describe('votaciones abiertas', () => {
       abiertas = []
       return fallo('NO_EXISTE')
     }
+    // De otra vez que se propuso: no es el resultado de esta.
+    ultimas = [cerrada({ aprobada: false, si: 1, no: 5 })]
     render(App)
     await fireEvent.click((await tarjeta()).getByRole('button', { name: 'Sí' }))
     expect(await screen.findByText('Quien la propuso ha retirado «Ruta de monte».')).toBeInTheDocument()
+  })
+
+  test('si la retiró la misma persona desde otro sitio, se le habla de tú', async () => {
+    abiertas = [votacion({ es_mia: true })]
+    acciones.votar = () => {
+      abiertas = []
+      return fallo('NO_EXISTE')
+    }
+    render(App)
+    await fireEvent.click((await tarjeta()).getByRole('button', { name: 'Sí' }))
+    expect(await screen.findByText('Ya habías retirado «Ruta de monte».')).toBeInTheDocument()
   })
 
   describe('retirar la propuesta, en dos pasos', () => {
@@ -216,7 +251,7 @@ describe('votaciones abiertas', () => {
       await fireEvent.click(opener)
       return { opener, paso: screen.getByRole('form', { name: 'Retirar la propuesta de Ruta de monte' }) }
     }
-    const confirmar = (paso: HTMLElement) => within(paso).getByRole('button', { name: /Retirar propuesta|Enviando/ })
+    const confirmar = (paso: HTMLElement) => within(paso).getByRole('button', { name: /Sí, retirarla|Enviando/ })
 
     test('el primer toque solo abre el paso, con el foco dentro', async () => {
       render(App)
@@ -273,13 +308,34 @@ describe('votaciones abiertas', () => {
       expect(llamadas('retirar_propuesta')).toEqual([])
     })
 
-    test('si falla, el paso sigue abierto con el error', async () => {
+    test('si falla, el paso sigue abierto y la tarjeta dice por qué', async () => {
       acciones.retirar_propuesta = () => fallo('TypeError: Failed to fetch', 0)
       render(App)
       const { paso } = await abrir()
       await fireEvent.click(confirmar(paso))
-      expect(await within(paso).findByRole('alert')).toHaveTextContent('No hay conexión.')
+      expect(await screen.findByRole('alert')).toHaveTextContent('No hay conexión.')
+      expect(paso.closest('li')).toContainElement(screen.getByRole('alert'))
       expect(confirmar(paso)).toHaveAttribute('aria-disabled', 'false')
+    })
+
+    test('si falla mientras desaparece otra tarjeta, el error también se ve', async () => {
+      abiertas = [votacion({ id: 'p2', nombre: 'Mus', han_votado: 7 }), votacion({ mi_voto: true, es_mia: true })]
+      let contestar = (_: unknown) => {}
+      acciones.retirar_propuesta = () => new Promise((resolver) => (contestar = resolver))
+      acciones.votar = () => {
+        abiertas = [abiertas[1]]
+        return respuesta(null)
+      }
+      render(App)
+      const { paso } = await abrir()
+      await fireEvent.click(confirmar(paso))
+      expect(within(paso).getByRole('button', { name: 'Cancelar' })).toHaveAttribute('aria-disabled', 'true')
+      const mus = within(screen.getByRole('article', { name: '¿Añadimos Mus?' }))
+      await fireEvent.click(mus.getByRole('button', { name: 'Sí' }))
+      await vi.waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument())
+      contestar(fallo('TypeError: Failed to fetch', 0))
+      expect(await screen.findByRole('alert')).toHaveTextContent('No hay conexión.')
+      expect(screen.getByRole('article').closest('li')).toContainElement(screen.getByRole('alert'))
     })
 
     test('si otra votación se cierra, el paso abierto no se queda bajo el dedo', async () => {
@@ -369,6 +425,37 @@ describe('catálogo', () => {
     await fireEvent.click(formulario.getByRole('button', { name: 'Proponer retirada' }))
     expect(await formulario.findByRole('alert')).toHaveTextContent('Ya hay una votación abierta')
     expect(llamadas('proponer_retirada')).toEqual([{ p_actividad: 'a1' }])
+  })
+
+  test.each([
+    ['YA_HAY_PROPUESTA', 'Ya hay una votación abierta'],
+    ['NO_DISPONIBLE', 'está retirada o se va a retirar'],
+  ])('tras %s enseña lo que hay ahora, sin perder la explicación', async (codigo, texto) => {
+    abiertas = []
+    acciones.proponer_retirada = () => {
+      if (codigo === 'NO_DISPONIBLE') catalogo = [actividad('a1', 'Tenis', 'deporte', { retirada_desde: 2028 })]
+      else abiertas = [votacion({ tipo: 'retirada', nombre: 'Tenis', puntos: null })]
+      return fallo(codigo)
+    }
+    render(App)
+    await fireEvent.click(await boton('Retirar Tenis'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Proponer retirada' }))
+    expect(
+      await screen.findByText(codigo === 'NO_DISPONIBLE' ? 'Se retira en enero de 2028.' : '¿Retiramos Tenis?'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(texto)
+  })
+
+  test('si la actividad ya no está en el catálogo, lo dice arriba', async () => {
+    acciones.proponer_retirada = () => {
+      catalogo = []
+      return fallo('NO_DISPONIBLE')
+    }
+    render(App)
+    await fireEvent.click(await boton('Retirar Tenis'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Proponer retirada' }))
+    const aviso = await screen.findByText(/^Tenis\. Esa actividad está retirada/)
+    expect(aviso).toHaveFocus()
   })
 })
 

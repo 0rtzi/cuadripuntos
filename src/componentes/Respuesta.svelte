@@ -76,7 +76,13 @@
   </div>
 
   {#if elegida}
-    <button type="button" class="boton deshacer" aria-disabled={enviando} onclick={() => enviar(null)}>Deshacer</button>
+    <button
+      type="button"
+      class="boton deshacer"
+      aria-disabled={enviando}
+      aria-describedby="{id}-titulo"
+      onclick={() => enviar(null)}>Deshacer</button
+    >
   {:else}
     <div class="opciones">
       {#each opciones as opcion (opcion.valor)}

@@ -27,7 +27,7 @@
   let cargando = $state(true)
   let errorDeCarga = $state<string | null>(null)
   /** Lo último que ha pasado; se enseña arriba y recibe el foco. */
-  let aviso = $state('')
+  let aviso = $state<{ texto: string; error: boolean } | null>(null)
   let avisoEl = $state<HTMLElement>()
   /** El único formulario abierto del catálogo. */
   let abierto = $state<{ tipo: 'cambio' | 'retirada'; id: string } | null>(null)
@@ -36,7 +36,8 @@
   let errorDeFormulario = $state<string | null>(null)
   /** La propuesta propia cuyo paso de retirada está abierto. */
   let retirando = $state<string | null>(null)
-  let errorDeRetirar = $state<string | null>(null)
+  /** Se enseña en la tarjeta y no en el paso, que puede haberse cerrado entretanto. */
+  let errorDeRetirar = $state<{ id: string; texto: string } | null>(null)
   let abridorDeRetirada: HTMLElement | null = null
   let abridor: HTMLElement | null = null
   let peticiones = 0
@@ -44,6 +45,8 @@
 
   const mensaje = (fallo: unknown) => (fallo instanceof ErrorApp ? fallo : new ErrorApp('DESCONOCIDO')).mensaje
   const codigo = (fallo: unknown) => (fallo instanceof ErrorApp ? fallo.codigo : null)
+  // Lo que se veía en el catálogo ya no es lo que hay: además de explicarlo, se vuelve a pedir.
+  const DESFASE = new Set(['YA_HAY_PROPUESTA', 'NO_DISPONIBLE', 'NO_EXISTE'])
 
   // Las retiradas este año o antes ya no se pueden registrar.
   const vigentes = $derived(
@@ -85,8 +88,8 @@
     }
   }
 
-  async function avisar(texto: string) {
-    aviso = texto
+  async function avisar(texto: string, error = false) {
+    aviso = { texto, error }
     await tick()
     avisoEl?.focus()
   }
@@ -104,20 +107,20 @@
     return ` «${r.nombre}»: ${r.aprobada ? 'aprobada' : 'rechazada'}, ${r.si} sí y ${r.no} no.`
   }
 
-  /** Vuelve a cargar y, si la votación ya no está abierta, cuenta cómo ha quedado. */
-  async function recargarYContar(votacion: Votacion, entrada: string) {
+  /** Vuelve a cargar y, si la votación ya no está abierta, cuenta qué ha pasado. */
+  async function recargarYContar(votacion: Votacion, contar: (nuevos: Datos) => string) {
     const nuevos = await cargar()
-    if (nuevos && !nuevos.votaciones.some((v) => v.id === votacion.id)) {
-      await avisar(entrada + resultadoDe(votacion, nuevos))
-    }
+    if (nuevos && !nuevos.votaciones.some((v) => v.id === votacion.id)) await avisar(contar(nuevos))
   }
 
   /** Alguien la ha cerrado o la ha retirado entretanto. */
   async function explicar(votacion: Votacion, fallo: unknown) {
     if (codigo(fallo) === 'VOTACION_CERRADA') {
-      await recargarYContar(votacion, 'La votación se cerró mientras tanto.')
+      await recargarYContar(votacion, (n) => 'La votación se cerró mientras tanto.' + resultadoDe(votacion, n))
     } else if (codigo(fallo) === 'NO_EXISTE') {
-      await recargarYContar(votacion, `Quien la propuso ha retirado «${votacion.nombre}».`)
+      // Sin resultado: si en las últimas hay otra igual, es de otra vez.
+      const quien = votacion.es_mia ? 'Ya habías retirado' : 'Quien la propuso ha retirado'
+      await recargarYContar(votacion, () => `${quien} «${votacion.nombre}».`)
     }
   }
 
@@ -129,7 +132,7 @@
       await explicar(votacion, fallo)
       throw fallo
     }
-    await recargarYContar(votacion, 'Se ha cerrado la votación.')
+    await recargarYContar(votacion, (n) => 'Se ha cerrado la votación.' + resultadoDe(votacion, n))
   }
 
   /** Primer paso: no cambia nada. Se abre debajo del botón que lo pide, así que confirmar no aparece bajo el dedo. */
@@ -156,6 +159,7 @@
   async function cancelarRetirada() {
     if (enviando) return
     retirando = null
+    errorDeRetirar = null
     await tick()
     abridorDeRetirada?.focus()
   }
@@ -175,7 +179,7 @@
       await cargar()
       await avisar('Propuesta retirada.')
     } catch (fallo) {
-      errorDeRetirar = mensaje(fallo)
+      errorDeRetirar = { id: votacion.id, texto: mensaje(fallo) }
       await explicar(votacion, fallo)
     } finally {
       enviando = false
@@ -194,7 +198,7 @@
     abierto = { tipo, id }
     puntos = null
     errorDeFormulario = null
-    aviso = ''
+    aviso = null
   }
 
   async function cerrar() {
@@ -217,6 +221,13 @@
       await avisar('Propuesta abierta: ya cuenta tu sí.')
     } catch (fallo) {
       errorDeFormulario = mensaje(fallo)
+      const nombre = vigentes.find((a) => a.id === id)?.nombre
+      if (DESFASE.has(codigo(fallo) ?? '')) await cargar()
+      // Sin formulario donde decirlo, porque se ha cerrado o la actividad ya no está, se dice arriba.
+      if (!abierto || !vigentes.some((a) => a.id === id)) {
+        abierto = null
+        await avisar(`${nombre}. ${mensaje(fallo)}`, true)
+      }
     } finally {
       enviando = false
     }
@@ -257,7 +268,11 @@
 
   <!-- Siempre presente: así el lector de pantalla anuncia el cambio. -->
   <div role="status" class="aviso">
-    {#if aviso}<p class="mensaje mensaje-hecho" tabindex="-1" bind:this={avisoEl}>{aviso}</p>{/if}
+    {#if aviso}
+      <p class={['mensaje', aviso.error ? 'mensaje-error' : 'mensaje-hecho']} tabindex="-1" bind:this={avisoEl}>
+        {aviso.texto}
+      </p>
+    {/if}
   </div>
 
   <Estado {cargando} error={errorDeCarga} reintentar={cargar} />
@@ -294,14 +309,16 @@
                 onkeydown={conEscape}
               >
                 <p class="nota" tabindex="-1">Se borrará la propuesta. {loQueSePierde(v)} No se puede deshacer.</p>
-                {#if errorDeRetirar}<p class="mensaje mensaje-error" role="alert">{errorDeRetirar}</p>{/if}
                 <div class="botones">
                   <button type="submit" class="boton boton-principal" aria-disabled={enviando}>
-                    {enviando ? 'Enviando…' : 'Retirar propuesta'}
+                    {enviando ? 'Enviando…' : 'Sí, retirarla'}
                   </button>
-                  <button type="button" class="boton" onclick={cancelarRetirada}>Cancelar</button>
+                  <button type="button" class="boton" aria-disabled={enviando} onclick={cancelarRetirada}>Cancelar</button>
                 </div>
               </form>
+            {/if}
+            {#if errorDeRetirar?.id === v.id}
+              <p class="mensaje mensaje-error fallo" role="alert">{errorDeRetirar.texto}</p>
             {/if}
             <div class="cuerpo">
               <Respuesta
@@ -485,6 +502,10 @@
   .paso .botones {
     order: -1;
     margin-bottom: 8px;
+  }
+
+  .fallo {
+    margin: 16px;
   }
 
   .nombre {
