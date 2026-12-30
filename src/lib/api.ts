@@ -1,3 +1,4 @@
+import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { ErrorApp } from './errores'
 import { supabase } from './supabase'
 
@@ -8,7 +9,21 @@ export function alPerderAcceso(hacer: () => void) {
   perderAcceso = hacer
 }
 
+/**
+ * La sesión guardada, renovada si ha caducado. Si no se puede renovar (sin red o Auth caído) lanza SIN_CONEXION:
+ * la sesión sigue guardada, y una llamada enviada así iría sin firmar y se tomaría por un acceso perdido.
+ */
+export async function leerSesion() {
+  // auth-js recuerda 60 s una renovación fallida y la repite sin probar la red: «Reintentar» no serviría hasta pasado
+  // el minuto. No hay forma pública de olvidarla; tests/web/renovacion.test.ts avisa si este nombre interno cambia.
+  ;(supabase.auth as unknown as { lastRefreshFailure: unknown }).lastRefreshFailure = null
+  const { data, error } = await supabase.auth.getSession()
+  if (error && isAuthRetryableFetchError(error)) throw new ErrorApp('SIN_CONEXION')
+  return data.session
+}
+
 export async function llamar<T>(funcion: string, args?: object): Promise<T> {
+  await leerSesion()
   const { data, error, status } = await supabase.rpc(funcion, args as Record<string, unknown> | undefined)
   if (!error) return data as T
   if (status === 0) throw new ErrorApp('SIN_CONEXION')

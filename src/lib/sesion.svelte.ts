@@ -1,5 +1,5 @@
 import { isAuthRetryableFetchError } from '@supabase/supabase-js'
-import { alPerderAcceso, llamar } from './api'
+import { alPerderAcceso, leerSesion, llamar } from './api'
 import { correoInterno } from './correo'
 import { ErrorApp, mensajeDe } from './errores'
 import { supabase } from './supabase'
@@ -41,10 +41,8 @@ export async function iniciar() {
   sesion.cargando = true
   sesion.error = null
   try {
-    const { data, error } = await supabase.auth.getSession()
-    // Sin red no se puede renovar, pero la sesión sigue guardada: no hay que pedir la contraseña.
-    if (error && isAuthRetryableFetchError(error)) throw new ErrorApp('SIN_CONEXION')
-    if (data.session) await cargarPerfil()
+    // Sin red no se puede renovar, pero la sesión sigue guardada: se ofrece reintentar, no pedir la contraseña.
+    if (await leerSesion()) await cargarPerfil()
     else sesion.perfil = null
   } catch (fallo) {
     const codigo = fallo instanceof ErrorApp ? fallo.codigo : 'DESCONOCIDO'
