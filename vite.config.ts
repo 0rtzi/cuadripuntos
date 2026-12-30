@@ -6,7 +6,6 @@ export default defineConfig({
   base: '/cuadripuntos/',
   plugins: [svelte({ configFile: false })],
   test: {
-    passWithNoTests: true,
     projects: [
       {
         extends: true,
