@@ -12,7 +12,11 @@ interface Registro {
   id: string; actividad: string; nombre: string; categoria: string; puntos: number; fecha: string
   es_mio: boolean; mi_estado: Estado; puntua: boolean; editable: boolean; personas: Persona[]
 }
-interface Pendiente { registro: string; nombre: string; fecha: string; creado_por: string; personas: Persona[] }
+interface Pendiente {
+  registro: string; actividad: string; nombre: string; fecha: string; creado_por: string; personas: Persona[]
+}
+/** La actividad y la fecha que se tenían delante al responder. */
+interface Vista { actividad: string | null; fecha: string | null }
 
 let bd: Bd
 let tenis: string
@@ -39,8 +43,17 @@ const registrar = (quien: string, p_actividad: string | null, con: string[] = []
   bd.como(quien).rpc<{ id: string; falta: string[] }>('registrar', { p_actividad, p_fecha, p_con: ids(con) })
 /** Registra y devuelve solo el id. */
 const apuntar = async (...args: Parameters<typeof registrar>) => (await registrar(...args)).id
-const responder = (quien: string, p_registro: string, p_estuve: boolean | null) =>
-  bd.como(quien).rpc('responder', { p_registro, p_estuve })
+/** Lo que enseña ahora mismo un registro, como lo vería una pantalla recién cargada. */
+async function vistaDe(registro: string): Promise<Vista> {
+  const [fila] = await bd.sql<Vista>(
+    'select actividad_id as actividad, fecha::text as fecha from privado.registro where id = $1', [registro])
+  return fila ?? { actividad: null, fecha: null }
+}
+/** Responde a lo que hay ahora o, si se indica, a lo que se veía antes. */
+async function responder(quien: string, p_registro: string, p_estuve: boolean | null, vista?: Vista) {
+  const { actividad, fecha } = vista ?? (await vistaDe(p_registro))
+  return bd.como(quien).rpc('responder', { p_registro, p_estuve, p_actividad: actividad, p_fecha: fecha })
+}
 const editar = (quien: string, p_registro: string, p_actividad: string, con: string[], p_fecha = HOY) =>
   bd.como(quien).rpc('editar_registro', { p_registro, p_actividad, p_fecha, p_con: ids(con) })
 const borrar = (quien: string, p_registro: string) => bd.como(quien).rpc('borrar_registro', { p_registro })
@@ -138,6 +151,7 @@ describe('una vez por persona y día', () => {
   })
 
   test('de dos peticiones iguales a la vez solo entra una', async () => {
+    // Con una sola conexión van una detrás de otra: esto no demuestra qué pasa si coinciden de verdad.
     const resultados = await Promise.allSettled([registrar('ana', tenis, ['benat']), registrar('ana', tenis, ['benat'])])
     expect(resultados.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
     expect(resultados.find((r) => r.status === 'rejected')!.reason.message).toBe('YA_CUENTA')
@@ -334,6 +348,52 @@ describe('responder', () => {
     expect(await pendientes('benat')).toHaveLength(1)
   })
 
+  test.each([
+    ['la fecha', 'Tenis', '2027-02-01'], ['la actividad', 'Viaje', HOY], ['las dos', 'Viaje', '2027-02-01'],
+  ])('una tarjeta antigua no responde a lo nuevo: cambia %s', async (_, nombre, fecha) => {
+    const viaje = await actividad('Viaje', { puntos: 10 })
+    const id = await apuntar('ana', tenis, ['benat'])
+    const [antigua] = await pendientes('benat')
+    // Dijo que no, así que ana aún puede editar y él aún tiene «Deshacer» delante.
+    await responder('benat', id, false, antigua)
+    await editar('ana', id, nombre === 'Viaje' ? viaje : tenis, ['benat'], fecha)
+    const antes = await foto()
+    for (const respuesta of [true, false, null]) {
+      const fallo = await error(responder('benat', id, respuesta, antigua))
+      expect([fallo.message, fallo.detail, fallo.hint]).toEqual(['HA_CAMBIADO', undefined, undefined])
+    }
+    expect(await foto()).toEqual(antes)
+    // Al recargar ve lo nuevo y ya puede contestar.
+    const [nueva] = await pendientes('benat')
+    expect(nueva).toMatchObject({ registro: id, nombre, fecha })
+    await responder('benat', id, true, nueva)
+    expect(await puntuan(id)).toEqual(['ana', 'benat'])
+  })
+
+  test('no decir qué se estaba viendo cuenta como verlo cambiado', async () => {
+    const id = await apuntar('ana', tenis, ['benat'])
+    for (const vista of [{ actividad: null, fecha: HOY }, { actividad: tenis, fecha: null }, { actividad: null, fecha: null }])
+      await expect(responder('benat', id, true, vista)).rejects.toThrow('HA_CAMBIADO')
+    expect(await estados(id)).toEqual({ ana: 'confirmada', benat: 'sin_responder' })
+  })
+
+  test('si solo cambian las personas, la tarjeta antigua sigue valiendo', async () => {
+    const id = await apuntar('ana', tenis, ['benat'])
+    const [antigua] = await pendientes('benat')
+    await editar('ana', id, tenis, ['benat', 'carla'])
+    await responder('benat', id, true, antigua)
+    expect(await puntuan(id)).toEqual(['ana', 'benat'])
+  })
+
+  test('HA_CAMBIADO no delata nada a quien no participa ni reabre un año cerrado', async () => {
+    const id = await apuntar('ana', tenis, ['benat'])
+    const otra = { actividad: correr, fecha: '2027-02-01' }
+    for (const vista of [otra, { actividad: null, fecha: null }])
+      await expect(responder('dani', id, true, vista)).rejects.toThrow('NO_PARTICIPAS')
+    await bd.fijarAhora(DESTAPE)
+    await expect(responder('benat', id, true, otra)).rejects.toThrow('ANIO_CERRADO')
+  })
+
   test('de una individual no se quita nadie: se borra', async () => {
     const id = await apuntar('ana', correr)
     for (const respuesta of [true, false, null]) await expect(responder('ana', id, respuesta)).rejects.toThrow('DATOS_NO_VALIDOS')
@@ -522,11 +582,11 @@ describe('qué se ve', () => {
     const viejo = await apuntar('carla', tenis, ['benat'], '2027-06-01')
     expect(await pendientes('benat')).toEqual([
       {
-        registro: viejo, nombre: 'Tenis', fecha: '2027-06-01', creado_por: 'Carla',
+        registro: viejo, actividad: tenis, nombre: 'Tenis', fecha: '2027-06-01', creado_por: 'Carla',
         personas: [{ id: bd.id('carla'), nombre: 'Carla', estado: 'confirmada' }],
       },
       {
-        registro: nuevo, nombre: 'Tenis', fecha: HOY, creado_por: 'Ana',
+        registro: nuevo, actividad: tenis, nombre: 'Tenis', fecha: HOY, creado_por: 'Ana',
         personas: [
           { id: bd.id('ana'), nombre: 'Ana', estado: 'confirmada' },
           { id: bd.id('carla'), nombre: 'Carla', estado: 'sin_responder' },
@@ -576,7 +636,7 @@ describe('bloqueos', () => {
     const id = await apuntar('ana', tenis, ['benat'])
     const llamadas: [string, Record<string, unknown>?][] = [
       ['registrar', { p_actividad: correr, p_fecha: HOY, p_con: [] }],
-      ['responder', { p_registro: id, p_estuve: false }],
+      ['responder', { p_registro: id, p_estuve: false, p_actividad: tenis, p_fecha: HOY }],
       ['editar_registro', { p_registro: id, p_actividad: correr, p_fecha: HOY, p_con: [] }],
       ['borrar_registro', { p_registro: id }],
       ['anadir_personas', { p_registro: id, p_con: [bd.id('carla')] }],

@@ -227,8 +227,9 @@ begin
   );
 end $$;
 
--- Con null vuelve a «sin responder».
-create function public.responder(p_registro uuid, p_estuve boolean) returns void
+-- Con null vuelve a «sin responder». «p_actividad» y «p_fecha» son las que se tenían delante: quien registró puede haberlas
+-- cambiado entretanto, y nadie debe confirmar algo que no ha visto. Se comparan con la fila ya bloqueada.
+create function public.responder(p_registro uuid, p_estuve boolean, p_actividad uuid, p_fecha date) returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -238,6 +239,9 @@ begin
   perform privado.cerrar_propuestas();
   perform privado.yo();
   r := privado.registro_para_cambiar(p_registro, yo, false);
+  if (p_actividad, p_fecha) is distinct from (r.actividad_id, r.fecha) then
+    raise exception using message = 'HA_CAMBIADO';
+  end if;
   -- De una individual no se quita nadie: se borra.
   if (select tipo = 'individual' from privado.actividad where id = r.actividad_id) then
     raise exception using message = 'DATOS_NO_VALIDOS';
@@ -341,6 +345,7 @@ begin
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
       'registro', r.id,
+      'actividad', a.id,
       'nombre', a.nombre,
       'fecha', r.fecha,
       'creado_por', autor.nombre,
@@ -356,7 +361,7 @@ end $$;
 
 grant execute on function
   public.registrar(uuid, date, uuid[]),
-  public.responder(uuid, boolean),
+  public.responder(uuid, boolean, uuid, date),
   public.editar_registro(uuid, uuid, date, uuid[]),
   public.borrar_registro(uuid),
   public.anadir_personas(uuid, uuid[]),
