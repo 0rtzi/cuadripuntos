@@ -10,7 +10,7 @@ const DIA = 24 * HORA
 
 interface Votacion {
   id: string; tipo: string; nombre: string; categoria: string; tipo_actividad: string
-  puntos: number | null; puntos_antes: number | null; autor: string; vence_en: string
+  puntos: number | null; puntos_antes: number | null; autor: string; creada_en: string; vence_en: string
   han_votado: number; activas: number; mi_voto: boolean | null; es_mia: boolean
 }
 interface Actividad {
@@ -438,13 +438,15 @@ describe('qué se ve', () => {
     await votar('carla', propuesta, false)
     const comun = {
       id: propuesta, tipo: 'alta', nombre: 'Pádel', categoria: 'deporte', tipo_actividad: 'compartida', puntos: 5,
-      puntos_antes: null, autor: 'Ana', vence_en: expect.any(String), han_votado: 3, activas: 8,
+      puntos_antes: null, autor: 'Ana', creada_en: expect.any(String), vence_en: expect.any(String), han_votado: 3,
+      activas: 8,
     }
     // Igualdad exacta: ningún campo de más. Tampoco para ana, que administra.
     expect(await abiertas('ana')).toEqual([{ ...comun, mi_voto: true, es_mia: true }])
     expect(await abiertas('carla')).toEqual([{ ...comun, mi_voto: false, es_mia: false }])
     expect(await abiertas('dani')).toEqual([{ ...comun, mi_voto: null, es_mia: false }])
-    const [{ vence_en }] = await abiertas()
+    const [{ creada_en, vence_en }] = await abiertas()
+    expect(new Date(creada_en)).toEqual(new Date(INICIO))
     expect(Date.parse(vence_en)).toBe(reloj + 7 * DIA)
   })
 

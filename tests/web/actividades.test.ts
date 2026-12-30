@@ -9,7 +9,8 @@ vi.mock('../../src/lib/supabase', () => import('./supabase-falso'))
 
 const votacion = (extra = {}) => ({
   id: 'p1', tipo: 'alta', nombre: 'Ruta de monte', categoria: 'deporte', tipo_actividad: 'compartida',
-  puntos: 8, puntos_antes: null, autor: 'Carla', vence_en: '2027-06-17T10:00:00+00:00',
+  puntos: 8, puntos_antes: null, autor: 'Carla', creada_en: '2027-06-10T10:00:00+00:00',
+  vence_en: '2027-06-17T10:00:00+00:00',
   han_votado: 4, activas: 8, mi_voto: null, es_mia: false, ...extra,
 })
 const actividad = (id: string, nombre: string, categoria: string, extra = {}) => ({

@@ -13,6 +13,7 @@
   import { ErrorApp, mensajeDe } from '../lib/errores'
   import { fechaLarga, nombreDelMes } from '../lib/fechas'
   import { crearPausa } from '../lib/pausa'
+  import { recontar } from '../lib/pendientes.svelte'
   import { ruta } from '../lib/ruta.svelte'
   import { sesion } from '../lib/sesion.svelte'
   import { conMayuscula, enumerar } from '../lib/textos'
@@ -196,6 +197,7 @@
       await explicar(r, fallo)
     } finally {
       enviando = null
+      void recontar()
     }
     await enfocar(r.id, '[data-accion=responder]', { preventScroll: true })
   }

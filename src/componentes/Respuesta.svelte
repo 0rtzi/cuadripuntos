@@ -8,6 +8,8 @@
     detalle,
     opciones,
     respuesta = null,
+    cierre = null,
+    pausada = () => false,
     responder,
   }: {
     titulo: string
@@ -15,6 +17,10 @@
     opciones: { texto: string; valor: boolean }[]
     /** La que ya estaba dada al cargar. */
     respuesta?: boolean | null
+    /** Por qué ya no se puede contestar ni deshacer. Sustituye a los botones. */
+    cierre?: string | null
+    /** Mientras diga que sí, los toques no cuentan: iban dirigidos a lo que había antes en ese sitio. */
+    pausada?: () => boolean
     /** Con null se quita la respuesta. Si falla, lanza. */
     responder: (valor: boolean | null) => Promise<void>
   } = $props()
@@ -34,15 +40,15 @@
   const marca = (valor: boolean) => (valor ? '✓' : '✗')
 
   /** Los botones pulsados desaparecen: el foco pasa a lo que los sustituye, salvo que ya esté en otra parte. */
-  async function enfocar(selector: string) {
+  async function enfocar(selector: string, opciones?: FocusOptions) {
     await tick()
     const activo = document.activeElement
     if (!raiz?.isConnected || (activo && activo !== document.body && !raiz.contains(activo))) return
-    raiz.querySelector<HTMLElement>(selector)?.focus()
+    raiz.querySelector<HTMLElement>(selector)?.focus(opciones)
   }
 
   async function enviar(valor: boolean | null) {
-    if (enviando) return
+    if (enviando || pausada()) return
     error = null
     const antes = dada
     enVuelo = { valor }
@@ -51,11 +57,13 @@
     try {
       await responder(valor)
       guardada = valor
+      // Tras una espera la página puede estar ya en otro sitio: que no se desplace.
+      void enfocar('.cierre', { preventScroll: true })
     } catch (fallo) {
       quitada = false
       error = (fallo instanceof ErrorApp ? fallo : new ErrorApp('DESCONOCIDO')).mensaje
       enVuelo = null
-      void enfocar(antes === null ? `[data-valor="${valor}"]` : '.deshacer')
+      void enfocar(`.cierre, .deshacer, [data-valor="${valor ?? antes}"]`, { preventScroll: true })
     } finally {
       enVuelo = null
     }
@@ -67,15 +75,18 @@
   <p id="{id}-detalle" class="detalle">{detalle}</p>
 
   <!-- Siempre presente: así el lector de pantalla anuncia el cambio. -->
-  <div role="status" class={{ hecha: elegida }}>
+  <div role="status">
     {#if elegida}
-      <span>{marca(elegida.valor)} {elegida.texto}</span>
+      <span class="hecha">{marca(elegida.valor)} {elegida.texto}</span>
     {:else if quitada}
       <span class="oculto">Respuesta quitada</span>
     {/if}
+    {#if cierre}<p class="mensaje cierre" tabindex="-1">{cierre}</p>{/if}
   </div>
 
-  {#if elegida}
+  {#if cierre}
+    <!-- Sin botones: ya no hay nada que hacer aquí. -->
+  {:else if elegida}
     <button
       type="button"
       class="boton deshacer"
@@ -98,7 +109,7 @@
     </div>
   {/if}
 
-  {#if error}<p class="mensaje mensaje-error" role="alert">{error}</p>{/if}
+  {#if error && !cierre}<p class="mensaje mensaje-error" role="alert">{error}</p>{/if}
 </article>
 
 <style>

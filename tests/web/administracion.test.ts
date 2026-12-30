@@ -74,6 +74,7 @@ describe('lista', () => {
     let veces = 0
     supabase.rpc.mockImplementation(async (funcion: string) => {
       if (funcion === 'mi_perfil') return respuesta({ ...PERFIL, admin: true })
+      if (funcion !== 'admin_personas') return respuesta(null)
       return veces++ === 0 ? fallo('TypeError: Failed to fetch', 0) : respuesta(PERSONAS)
     })
     render(App)

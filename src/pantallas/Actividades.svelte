@@ -6,8 +6,9 @@
   import { llamar } from '../lib/api'
   import { CATEGORIAS, TIPOS, categoria, enPuntos } from '../lib/categorias'
   import { ErrorApp } from '../lib/errores'
-  import { plazo } from '../lib/fechas'
+  import { recontar } from '../lib/pendientes.svelte'
   import type { Actividad, Resultado, Votacion } from '../lib/tipos'
+  import { OPCIONES_DE_VOTO, cerrada, desenlace, detalle, pregunta, retirada } from '../lib/votaciones'
 
   interface Datos {
     hoy: string
@@ -17,10 +18,6 @@
     ultimas: Resultado[]
   }
 
-  const OPCIONES = [
-    { texto: 'Sí', valor: true },
-    { texto: 'No', valor: false },
-  ]
   const TIPOS_DE_PROPUESTA = { alta: 'Actividad nueva', cambio: 'Cambio de puntos', retirada: 'Retirada' }
 
   let datos = $state<Datos | null>(null)
@@ -101,12 +98,6 @@
     if (propuesta) await avisar('Propuesta abierta: ya cuenta tu sí.')
   })
 
-  function resultadoDe(votacion: Votacion, nuevos: Datos): string {
-    const r = nuevos.ultimas.find((u) => u.nombre === votacion.nombre && u.tipo === votacion.tipo)
-    if (!r) return ''
-    return ` «${r.nombre}»: ${r.aprobada ? 'aprobada' : 'rechazada'}, ${r.si} sí y ${r.no} no.`
-  }
-
   /** Vuelve a cargar y, si la votación ya no está abierta, cuenta qué ha pasado. */
   async function recargarYContar(votacion: Votacion, contar: (nuevos: Datos) => string) {
     const nuevos = await cargar()
@@ -116,11 +107,9 @@
   /** Alguien la ha cerrado o la ha retirado entretanto. */
   async function explicar(votacion: Votacion, fallo: unknown) {
     if (codigo(fallo) === 'VOTACION_CERRADA') {
-      await recargarYContar(votacion, (n) => 'La votación se cerró mientras tanto.' + resultadoDe(votacion, n))
+      await recargarYContar(votacion, (n) => cerrada(votacion, n.ultimas, 'La votación se cerró mientras tanto.'))
     } else if (codigo(fallo) === 'NO_EXISTE') {
-      // Sin resultado: si en las últimas hay otra igual, es de otra vez.
-      const quien = votacion.es_mia ? 'Ya habías retirado' : 'Quien la propuso ha retirado'
-      await recargarYContar(votacion, () => `${quien} «${votacion.nombre}».`)
+      await recargarYContar(votacion, () => retirada(votacion))
     }
   }
 
@@ -131,8 +120,10 @@
     } catch (fallo) {
       await explicar(votacion, fallo)
       throw fallo
+    } finally {
+      void recontar()
     }
-    await recargarYContar(votacion, (n) => 'Se ha cerrado la votación.' + resultadoDe(votacion, n))
+    await recargarYContar(votacion, (n) => desenlace(votacion, n.ultimas))
   }
 
   /** Primer paso: no cambia nada. Se abre debajo del botón que lo pide, así que confirmar no aparece bajo el dedo. */
@@ -183,6 +174,7 @@
       await explicar(votacion, fallo)
     } finally {
       enviando = false
+      void recontar()
     }
   }
 
@@ -231,28 +223,6 @@
     } finally {
       enviando = false
     }
-  }
-
-  function pregunta(v: Votacion) {
-    if (v.tipo === 'alta') return `¿Añadimos ${v.nombre}?`
-    if (v.tipo === 'cambio') return `¿Cambiamos ${v.nombre} a ${enPuntos(v.puntos!)}?`
-    return `¿Retiramos ${v.nombre}?`
-  }
-
-  function detalle(v: Votacion, hoy: string) {
-    const tipo = TIPOS.find((t) => t.id === v.tipo_actividad)!.nombre.toLowerCase()
-    const que = {
-      alta: `${categoria(v.categoria).nombre}, ${tipo}, ${enPuntos(v.puntos!)}.`,
-      cambio: `Pasaría de ${v.puntos_antes} a ${enPuntos(v.puntos!)}.`,
-      retirada: 'Dejaría de poder registrarse.',
-    }[v.tipo]
-    const cuando = v.tipo === 'alta' ? '' : ' Se aplicaría desde el 1 de enero.'
-    const quien = v.es_mia ? 'La propones tú.' : `La propone ${v.autor}.`
-    const ultima =
-      v.mi_voto === null && v.han_votado === v.activas - 1
-        ? ' Eres la última persona en votar: al responder se cierra.'
-        : ''
-    return `${que}${cuando} ${quien} Han votado ${v.han_votado} de ${v.activas}. ${plazo(v.vence_en, hoy)}${ultima}`
   }
 
   const enfocar = (elemento: HTMLElement) => elemento.focus()
@@ -324,7 +294,7 @@
               <Respuesta
                 titulo={pregunta(v)}
                 detalle={detalle(v, datos.hoy)}
-                opciones={OPCIONES}
+                opciones={OPCIONES_DE_VOTO}
                 respuesta={v.mi_voto}
                 responder={(si) => votar(v, si)}
               />

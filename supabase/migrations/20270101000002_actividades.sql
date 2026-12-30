@@ -347,6 +347,7 @@ begin
       'puntos', p.puntos,
       'puntos_antes', privado.puntos(a.id, privado.anio_de(privado.ahora()) + 1),
       'autor', autor.nombre,
+      'creada_en', p.abierta_el,
       'vence_en', p.vence_en,
       'han_votado', (
         select count(*) from privado.voto v join privado.persona q on q.id = v.persona_id

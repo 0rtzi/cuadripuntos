@@ -4,12 +4,19 @@ import { ErrorApp } from './errores'
 import { supabase } from './supabase'
 
 let perderAcceso = () => {}
+let olvidar = () => {}
 
 // Cambia cada vez que se abre o se cierra una sesión. Lo que conteste tarde a una anterior ya no cuenta.
 let generacion = 0
 
 export function cambiarDeSesion() {
   generacion++
+  olvidar()
+}
+
+/** Lo que se guarda de una persona se apunta aquí para borrarse cuando deja de estar dentro. */
+export function alCambiarDeSesion(hacer: () => void) {
+  olvidar = hacer
 }
 
 export const generacionActual = () => generacion

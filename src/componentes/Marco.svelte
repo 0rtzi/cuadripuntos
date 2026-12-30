@@ -8,7 +8,7 @@
   let { pendientes, children }: { pendientes: number; children?: Snippet } = $props()
 
   const SECCIONES: { destino: Ruta; nombre: string; icono: string; dentro?: Ruta[] }[] = [
-    { destino: '#/', nombre: 'Inicio', icono: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z' },
+    { destino: '#/', nombre: 'Inicio', icono: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z', dentro: ['#/mis-registros'] },
     { destino: '#/actividades', nombre: 'Actividades', icono: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01', dentro: ['#/proponer'] },
     { destino: '#/registrar', nombre: 'Registrar', icono: 'M12 4v16M4 12h16' },
     { destino: '#/temporadas', nombre: 'Temporadas', icono: 'M7 4h10v6a5 5 0 0 1-10 0zM7 6H4c0 4 1 5 3 5M17 6h3c0 4-1 5-3 5M12 15v4M8 20h8' },

@@ -348,6 +348,7 @@ begin
       'actividad', a.id,
       'nombre', a.nombre,
       'fecha', r.fecha,
+      'creada_en', r.creado_en,
       'creado_por', autor.nombre,
       'personas', privado.otras_personas(r.id, yo)
     ) order by r.fecha, r.creado_en, r.id), '[]')

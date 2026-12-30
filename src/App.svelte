@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import Estado from './componentes/Estado.svelte'
   import Marco from './componentes/Marco.svelte'
+  import { porResponder, recontar } from './lib/pendientes.svelte'
   import { RUTAS, ruta } from './lib/ruta.svelte'
   import { iniciar, sesion, vigilar } from './lib/sesion.svelte'
   import { configurado } from './lib/supabase'
@@ -10,9 +11,11 @@
   import Administracion from './pantallas/Administracion.svelte'
   import Cuenta from './pantallas/Cuenta.svelte'
   import Entrar from './pantallas/Entrar.svelte'
+  import Inicio from './pantallas/Inicio.svelte'
   import MisRegistros from './pantallas/MisRegistros.svelte'
   import Proponer from './pantallas/Proponer.svelte'
   import Registrar from './pantallas/Registrar.svelte'
+  import Temporadas from './pantallas/Temporadas.svelte'
 
   onMount(() => {
     if (!configurado) return
@@ -20,7 +23,20 @@
     void iniciar()
     return dejarDeVigilar
   })
+
+  // El número de pendientes se pide al entrar y al cambiar de pantalla. Inicio lo pone al día con sus propios datos.
+  const dentro = $derived(sesion.perfil !== null)
+  const fueraDeInicio = $derived(dentro && ruta.actual !== '#/' ? ruta.actual : null)
+  $effect(() => {
+    if (fueraDeInicio) void recontar()
+  })
+
+  function alVolver() {
+    if (document.visibilityState === 'visible' && fueraDeInicio) void recontar()
+  }
 </script>
+
+<svelte:document onvisibilitychange={alVolver} />
 
 {#if !configurado}
   <main class="previo">
@@ -38,9 +54,12 @@
 {:else if !sesion.perfil}
   <Entrar />
 {:else}
-  <!-- La tarea 9 pondrá el número real de pendientes. -->
-  <Marco pendientes={0}>
-    {#if ruta.actual === '#/cuenta'}
+  <Marco pendientes={porResponder.numero ?? 0}>
+    {#if ruta.actual === '#/'}
+      <Inicio />
+    {:else if ruta.actual === '#/temporadas'}
+      <Temporadas />
+    {:else if ruta.actual === '#/cuenta'}
       <Cuenta />
     {:else if ruta.actual === '#/actividades'}
       <Actividades />
@@ -54,9 +73,9 @@
     {:else if ruta.actual === '#/administracion' && sesion.perfil.admin}
       <Administracion />
     {:else}
-      <div class="provisional">
-        <h1 class="titular">{RUTAS[ruta.actual]}</h1>
-        <p>{ruta.actual === '#/administracion' ? mensajeDe('SOLO_ADMIN') : 'Próximamente'}</p>
+      <div class="sin-permiso">
+        <h1 class="titular">{RUTAS['#/administracion']}</h1>
+        <p>{mensajeDe('SOLO_ADMIN')}</p>
       </div>
     {/if}
   </Marco>
@@ -77,7 +96,7 @@
     padding-inline: 0;
   }
 
-  .provisional {
+  .sin-permiso {
     display: grid;
     gap: 16px;
     padding: 32px 16px;

@@ -17,7 +17,7 @@ const sinRed = { data: null, error: { message: 'Failed to fetch' }, status: 0 }
 const persona = (id: string, nombre: string) => ({ id, nombre, inicial: nombre[0], color: '#9fd4ff' })
 
 /** Lo que contesta el servidor; cada prueba lo cambia. */
-let temporada: { hoy: string; anio: number; margen_anio: number | null }
+let temporada: { hoy: string; anio: number; margen_anio: number | null; dias?: number; destapados?: number[] }
 let registros: Record<number, ReturnType<typeof registro>[]>
 let acciones: Record<string, (args: any) => unknown>
 
@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   reiniciar()
   conSesion()
-  temporada = { hoy: '2027-06-14', anio: 2027, margen_anio: null }
+  temporada = { hoy: '2027-06-14', anio: 2027, margen_anio: null, dias: 206, destapados: [] }
   registros = { 2027: [registro('r1')] }
   acciones = {}
   supabase.rpc.mockImplementation(async (funcion: string, args: any) => {

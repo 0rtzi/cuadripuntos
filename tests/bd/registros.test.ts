@@ -13,7 +13,8 @@ interface Registro {
   es_mio: boolean; mi_estado: Estado; puntua: boolean; editable: boolean; personas: Persona[]
 }
 interface Pendiente {
-  registro: string; actividad: string; nombre: string; fecha: string; creado_por: string; personas: Persona[]
+  registro: string; actividad: string; nombre: string; fecha: string; creada_en: string; creado_por: string
+  personas: Persona[]
 }
 /** La actividad y la fecha que se tenían delante al responder. */
 interface Vista { actividad: string | null; fecha: string | null }
@@ -582,17 +583,22 @@ describe('qué se ve', () => {
     const viejo = await apuntar('carla', tenis, ['benat'], '2027-06-01')
     expect(await pendientes('benat')).toEqual([
       {
-        registro: viejo, actividad: tenis, nombre: 'Tenis', fecha: '2027-06-01', creado_por: 'Carla',
+        registro: viejo, actividad: tenis, nombre: 'Tenis', fecha: '2027-06-01', creada_en: expect.any(String),
+        creado_por: 'Carla',
         personas: [{ id: bd.id('carla'), nombre: 'Carla', estado: 'confirmada' }],
       },
       {
-        registro: nuevo, actividad: tenis, nombre: 'Tenis', fecha: HOY, creado_por: 'Ana',
+        registro: nuevo, actividad: tenis, nombre: 'Tenis', fecha: HOY, creada_en: expect.any(String),
+        creado_por: 'Ana',
         personas: [
           { id: bd.id('ana'), nombre: 'Ana', estado: 'confirmada' },
           { id: bd.id('carla'), nombre: 'Carla', estado: 'sin_responder' },
         ],
       },
     ])
+    // Cuándo se apuntó, no cuándo se hizo.
+    const [{ creada_en }] = await pendientes('benat')
+    expect(new Date(creada_en)).toEqual(new Date(`${HOY}T12:00:00+02:00`))
     await responder('benat', viejo, false)
     await responder('benat', nuevo, true)
     expect(await pendientes('benat')).toEqual([])

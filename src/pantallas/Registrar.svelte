@@ -8,6 +8,7 @@
   import { ErrorApp, mensajeDe } from '../lib/errores'
   import { anioDe, ayer, fechaLarga } from '../lib/fechas'
   import { crearPausa } from '../lib/pausa'
+  import { recontar } from '../lib/pendientes.svelte'
   import { ir, ruta } from '../lib/ruta.svelte'
   import { sesion } from '../lib/sesion.svelte'
   import { enumerar, sinTildes } from '../lib/textos'
@@ -345,6 +346,7 @@
       if (codigo === 'HA_CAMBIADO' || codigo === 'NO_PARTICIPAS') pregunta = null
     } finally {
       enviando = false
+      void recontar()
     }
   }
 

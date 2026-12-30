@@ -24,6 +24,7 @@ export interface Votacion {
   puntos: number | null
   puntos_antes: number | null
   autor: string
+  creada_en: string
   vence_en: string
   han_votado: number
   activas: number
@@ -53,13 +54,28 @@ export interface Resultado {
   cerrada_el: string
 }
 
-/** Lo que devuelve estado_temporada y se usa para apuntar. */
+/** Lo que devuelve estado_temporada y usan las pantallas. */
 export interface Temporada {
   hoy: string
   anio: number
   /** Del 1 al 5 de enero, el año anterior, que todavía admite cambios. */
   margen_anio: number | null
+  /** Los que faltan para el próximo destape: el del año del margen, si lo hay, o el de la temporada. */
+  dias: number
+  destapados: number[]
 }
+
+/** Lo que devuelve mis_pistas. */
+export type Pistas =
+  | { faltan: number; categorias?: undefined }
+  | {
+      faltan: 0
+      categorias: { categoria: Categoria; decimos: number }[]
+      /** De 0 a 4, de enero a diciembre. */
+      meses: number[]
+      mejor_mes: number
+      companero: { id: string; nombre: string } | null
+    }
 
 export interface Participante {
   id: string
@@ -89,6 +105,7 @@ export interface Pendiente {
   actividad: string
   nombre: string
   fecha: string
+  creada_en: string
   creado_por: string
   personas: Participante[]
 }

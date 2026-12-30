@@ -66,7 +66,8 @@ test('al abrir sin poder renovar conserva la sesión y «Reintentar» entra en c
   await fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
   await vi.advanceTimersByTimeAsync(100)
   expect(screen.getByRole('link', { name: 'Tu cuenta' })).toBeInTheDocument()
-  expect(red.estado.portadores).toEqual(['Bearer nuevo-1'])
+  // Después del perfil, Inicio pide lo suyo.
+  expect(new Set(red.estado.portadores)).toEqual(new Set(['Bearer nuevo-1']))
 })
 
 test('con la web abierta, una renovación que falla no cierra la sesión ni envía la llamada', async () => {
