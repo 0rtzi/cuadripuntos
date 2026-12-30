@@ -142,12 +142,14 @@
   }
 
   .barra a[aria-current] {
-    box-shadow: inset 0 5px 0 var(--tinta);
+    box-shadow: inset 0 5px 0 var(--marca, var(--tinta));
     font-weight: 700;
   }
 
   .barra a.registrar {
     --foco: var(--blanco);
+    /* Sobre el azul, la marca de sección actual en tinta casi no se ve. */
+    --marca: var(--blanco);
     background: var(--azul);
     color: var(--blanco);
     font-weight: 700;
@@ -204,11 +206,7 @@
     }
 
     .barra a[aria-current] {
-      box-shadow: inset 5px 0 0 var(--tinta);
-    }
-
-    .barra a.registrar[aria-current] {
-      box-shadow: inset 5px 0 0 var(--tinta);
+      box-shadow: inset 5px 0 0 var(--marca, var(--tinta));
     }
 
     .pendientes {

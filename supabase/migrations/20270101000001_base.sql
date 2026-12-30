@@ -112,7 +112,7 @@ begin
   if anio > primera and not privado.destapado(anio - 1) then
     margen := anio - 1;
   end if;
-  proximo := make_date(coalesce(margen, anio) + 1, 1, 6);
+  proximo := (privado.destape(coalesce(margen, anio)) at time zone 'Europe/Madrid')::date;
   return jsonb_build_object(
     'hoy', hoy,
     'anio', anio,

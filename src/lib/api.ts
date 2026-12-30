@@ -4,6 +4,15 @@ import { supabase } from './supabase'
 
 let perderAcceso = () => {}
 
+// Cambia cada vez que se abre o se cierra una sesión. Lo que conteste tarde a una anterior ya no cuenta.
+let generacion = 0
+
+export function cambiarDeSesion() {
+  generacion++
+}
+
+export const generacionActual = () => generacion
+
 /** La sesión se apunta aquí para cerrarse cuando el servidor deja de reconocerla. */
 export function alPerderAcceso(hacer: () => void) {
   perderAcceso = hacer
@@ -23,12 +32,13 @@ export async function leerSesion() {
 }
 
 export async function llamar<T>(funcion: string, args?: object): Promise<T> {
+  const enviadaEn = generacion
   await leerSesion()
   const { data, error, status } = await supabase.rpc(funcion, args as Record<string, unknown> | undefined)
   if (!error) return data as T
   if (status === 0) throw new ErrorApp('SIN_CONEXION')
   if (status === 401 || error.message === 'SIN_ACCESO') {
-    perderAcceso()
+    if (enviadaEn === generacion) perderAcceso()
     throw new ErrorApp('SIN_ACCESO')
   }
   // Las funciones de la base de datos lanzan su código como mensaje.

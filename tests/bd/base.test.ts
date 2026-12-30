@@ -102,6 +102,16 @@ describe('permisos', () => {
     )
   })
 
+  test('ningún rol de la web ni el de servicio ejecuta funciones internas', async () => {
+    const funciones = await bd.sql<{ nombre: string; concedida: boolean }>(`
+      select p.proname as nombre, bool_or(has_function_privilege(rol, p.oid, 'execute')) as concedida
+      from pg_proc p, unnest(array['anon', 'authenticated', 'service_role']) as rol
+      where p.pronamespace = 'privado'::regnamespace
+      group by p.oid, p.proname`)
+    expect(funciones.length).toBeGreaterThan(0)
+    expect(funciones.filter((f) => f.concedida)).toEqual([])
+  })
+
   test('lo que se cree después en public nace sin permisos', async () => {
     await bd.sql('create table public.nueva(id serial)')
     await bd.sql(`create function public.nueva_funcion() returns int language sql as 'select 1'`)
