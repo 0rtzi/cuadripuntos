@@ -115,6 +115,8 @@ En los dos casos, las reglas viven en la base de datos y no en el navegador, por
 
 **Límites aceptados:** cada uno puede sumar sus propios puntos a mano, y quien comparte una quedada sabe quién más fue.
 El dueño del proyecto de Supabase puede consultar la base de datos por fuera de la web.
+Al bloquear a alguien con una votación abierta, el número de votos permite deducir si esa persona había votado, y la
+votación puede cerrarse antes si ya han votado las demás **[P]**.
 
 ## 5. Pantallas
 
