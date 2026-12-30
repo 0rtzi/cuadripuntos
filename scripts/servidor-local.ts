@@ -5,7 +5,7 @@ import { DOMINIO_INTERNO } from '../src/lib/correo.ts'
 import { manejar, type Accion, type Deps } from '../supabase/functions/admin-usuarios/logica.ts'
 import { crearBd } from '../tests/bd/bd.ts'
 
-const PUERTO = 54321
+const PUERTO = Number(process.env.CUADRIPUNTOS_PUERTO ?? 54321)
 // La misma para todas las personas inventadas. No sirve para nada fuera de este servidor.
 const CONTRASENA_LOCAL = 'cuadros-y-puntos'
 const SEGUNDOS = 3600
@@ -20,8 +20,9 @@ await bd.sql(`update auth.users u set email = p.usuario || $1 from privado.perso
 ])
 const contrasenas = new Map<string, string>()
 const vetadas = new Set<string>()
-const accesos = new Map<string, { cuenta: string; caduca: number }>()
-const renovaciones = new Map<string, string>()
+// Cada entrada lleva el identificador de su sesión, que se conserva al renovar.
+const accesos = new Map<string, { cuenta: string; sesion: string; caduca: number }>()
+const renovaciones = new Map<string, { cuenta: string; sesion: string }>()
 
 class Fallo extends Error {
   estado: number
@@ -55,19 +56,20 @@ async function datosDe(cuenta: string) {
   }
 }
 
-async function abrirSesion(cuenta: string) {
+async function abrirSesion(cuenta: string, sesion: string = crypto.randomUUID()) {
   if (vetadas.has(cuenta)) throw falloAuth(400, 'user_banned', 'User is banned')
   const user = await datosDe(cuenta)
   const caduca = Math.floor(Date.now() / 1000) + SEGUNDOS
   const parte = (datos: object) => Buffer.from(JSON.stringify(datos)).toString('base64url')
   const acceso = [
     parte({ alg: 'HS256', typ: 'JWT' }),
-    parte({ sub: cuenta, role: 'authenticated', exp: caduca, jti: crypto.randomUUID() }),
-    'sin-firma',
+    parte({ sub: cuenta, role: 'authenticated', session_id: sesion, exp: caduca, jti: crypto.randomUUID() }),
+    // No firma nada, pero tiene que ser base64url válido: supabase-js decodifica el token antes de usarlo.
+    Buffer.from('sin firma').toString('base64url'),
   ].join('.')
   const renovacion = crypto.randomUUID()
-  accesos.set(acceso, { cuenta, caduca })
-  renovaciones.set(renovacion, cuenta)
+  accesos.set(acceso, { cuenta, sesion, caduca })
+  renovaciones.set(renovacion, { cuenta, sesion })
   return {
     access_token: acceso,
     token_type: 'bearer',
@@ -78,9 +80,11 @@ async function abrirSesion(cuenta: string) {
   }
 }
 
-function cerrarSesiones(cuenta: string) {
-  for (const [token, sesion] of accesos) if (sesion.cuenta === cuenta) accesos.delete(token)
-  for (const [token, dueno] of renovaciones) if (dueno === cuenta) renovaciones.delete(token)
+/** Cierra las sesiones de una cuenta, salvo la que se diga. */
+function cerrarSesiones(cuenta: string, salvo?: string) {
+  for (const mapa of [accesos, renovaciones]) {
+    for (const [token, abierta] of mapa) if (abierta.cuenta === cuenta && abierta.sesion !== salvo) mapa.delete(token)
+  }
 }
 
 const portador = (peticion: IncomingMessage) => peticion.headers.authorization?.replace(/^Bearer /, '') ?? ''
@@ -137,7 +141,11 @@ async function administrar(cuenta: string, accion: Accion) {
     },
     buscarCuenta: async (correo) => (await cuentaDe(correo)) ?? null,
     sinPersona: (authId) => servicio.rpc('srv_cuenta_sin_persona', { p_auth_id: authId }),
-    cambiarContrasena: async (id, contrasena) => void contrasenas.set(id, contrasena),
+    // Como Auth: si la cambia quien administra, se cierran todas las sesiones de la persona.
+    cambiarContrasena: async (id, contrasena) => {
+      contrasenas.set(id, contrasena)
+      cerrarSesiones(id)
+    },
     bloquearCuenta: async (id, vetar) => void (vetar ? vetadas.add(id) : vetadas.delete(id)),
     crearPersona: (authId, { usuario, nombre, inicial, color }) =>
       servicio.rpc('srv_crear_persona', {
@@ -159,9 +167,9 @@ async function atender(peticion: IncomingMessage, url: URL, cuerpo: Record<strin
 
   if (ruta === 'POST /auth/v1/token') {
     if (url.searchParams.get('grant_type') === 'refresh_token') {
-      const cuenta = renovaciones.get(String(cuerpo.refresh_token))
-      if (!cuenta) throw falloAuth(400, 'refresh_token_not_found', 'Invalid Refresh Token')
-      const sesion = await abrirSesion(cuenta)
+      const anterior = renovaciones.get(String(cuerpo.refresh_token))
+      if (!anterior) throw falloAuth(400, 'refresh_token_not_found', 'Invalid Refresh Token')
+      const sesion = await abrirSesion(anterior.cuenta, anterior.sesion)
       renovaciones.delete(String(cuerpo.refresh_token))
       return sesion
     }
@@ -181,6 +189,8 @@ async function atender(peticion: IncomingMessage, url: URL, cuerpo: Record<strin
         throw falloAuth(422, 'same_password', 'New password should be different from the old password.')
       }
       contrasenas.set(cuenta, cuerpo.password)
+      // Como Auth: se cierran todas las demás sesiones de la persona, pero no la que lo pide.
+      cerrarSesiones(cuenta, accesos.get(portador(peticion))!.sesion)
     }
     return datosDe(cuenta)
   }
