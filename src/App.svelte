@@ -6,9 +6,11 @@
   import { iniciar, sesion, vigilar } from './lib/sesion.svelte'
   import { configurado } from './lib/supabase'
   import { mensajeDe } from './lib/errores'
+  import Actividades from './pantallas/Actividades.svelte'
   import Administracion from './pantallas/Administracion.svelte'
   import Cuenta from './pantallas/Cuenta.svelte'
   import Entrar from './pantallas/Entrar.svelte'
+  import Proponer from './pantallas/Proponer.svelte'
 
   onMount(() => {
     if (!configurado) return
@@ -38,6 +40,10 @@
   <Marco pendientes={0}>
     {#if ruta.actual === '#/cuenta'}
       <Cuenta />
+    {:else if ruta.actual === '#/actividades'}
+      <Actividades />
+    {:else if ruta.actual === '#/proponer'}
+      <Proponer />
     {:else if ruta.actual === '#/administracion' && sesion.perfil.admin}
       <Administracion />
     {:else}

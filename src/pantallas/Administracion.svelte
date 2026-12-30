@@ -203,7 +203,7 @@
             bind:value={datos.usuario}
             {@attach enfocar}
           />
-          <p id="usuario-nota" class="nota">Con él se entra. Letras sin tildes, números o guiones.</p>
+          <p id="usuario-nota" class="nota">Con él se entra. De 2 a 20 letras sin tildes, números o guiones.</p>
           {@render ficha()}
           <label for="clave">Contraseña</label>
           <input id="clave" type="password" required maxlength="72" autocomplete="new-password" aria-describedby="clave-nota" bind:value={datos.contrasena} />

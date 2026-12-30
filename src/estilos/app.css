@@ -183,3 +183,41 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/* Grupos de opciones: la etiqueta entera es el botón y el control queda oculto. */
+.opciones-marcables {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.opciones-marcables legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.formulario .marcable,
+.marcable {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 2px solid var(--tinta);
+  cursor: pointer;
+}
+
+.marcable:has(input:checked) {
+  background: var(--tinta);
+  color: var(--blanco);
+}
+
+.marcable:has(input:focus-visible) {
+  z-index: 1;
+  outline: 3px solid var(--tinta);
+  outline-offset: 2px;
+}
