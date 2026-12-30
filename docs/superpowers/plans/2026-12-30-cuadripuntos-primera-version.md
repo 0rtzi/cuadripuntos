@@ -320,7 +320,8 @@ await expect(bd.como('ana').rpc('srv_activar', { p_id: bd.id('dani'), p_activa: 
 - Vista `privado.puntuan(registro_id, persona_id, actividad_id, fecha, anio, puntos)`: participaciones confirmadas de
   registros individuales o con al menos dos confirmadas
 - `public.registrar(p_actividad, p_fecha, p_con uuid[]) → {id, falta: [nombres]}`
-- `public.responder(p_registro, p_estuve boolean) void`: `null` vuelve a *sin responder*; sirve también para que quien
+- `public.responder(p_registro, p_estuve boolean, p_actividad, p_fecha) void`: actividad y fecha son las que se tenían
+  delante; si el registro ya no las tiene, `HA_CAMBIADO` y no se toca nada. `null` vuelve a *sin responder*; sirve también para que quien
   registra se quite
 - `public.editar_registro(p_registro, p_actividad, p_fecha, p_con uuid[]) void`, `borrar_registro(p_registro) void`,
   `anadir_personas(p_registro, p_con uuid[]) void`
@@ -348,6 +349,7 @@ await expect(bd.como('ana').rpc('srv_activar', { p_id: bd.id('dani'), p_activa: 
 | año destapado | el 06/01/2028, registrar, responder, editar o borrar algo de 2027 | `ANIO_CERRADO` |
 | editar con confirmados | benat ya confirmó | `YA_CONFIRMADO` |
 | editar la fecha | carla había dicho que no | vuelve a `sin_responder` |
+| tarjeta antigua | ana cambia fecha o actividad y benat responde a lo que veía antes (sí, no o deshacer) | `HA_CAMBIADO`, sin cambios |
 | ajeno | dani responde a algo en lo que no está | `NO_PARTICIPAS` |
 | compartida sin nadie | `p_con` vacío o solo quien registra | `FALTA_GENTE` |
 | persona bloqueada en `p_con` | dani bloqueado | `PERSONA_NO_VALIDA` |
@@ -376,7 +378,7 @@ test('«Hoy» es la fecha del servidor aunque el móvil diga otra', async () => 
 })
 test('«Con quién» solo aparece en actividades compartidas', …)
 test('al terminar dice quién falta', …)                          // «Apuntado. Falta que confirme Beñat.» y «Deshacer»
-test('YA_PENDIENTE ofrece confirmar lo que ya existe', …)        // «Beñat ya lo apuntó. ¿Es lo mismo?» → responder(id, true)
+test('YA_PENDIENTE ofrece confirmar lo que ya existe', …)        // «Beñat ya lo apuntó. ¿Es lo mismo?» → responder(id, true, actividad, fecha)
 test('si falla la conexión, lo elegido sigue ahí', …)
 test('la lista muestra el valor de cada registro y ninguna suma', …)
 ```

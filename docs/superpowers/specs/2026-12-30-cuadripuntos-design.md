@@ -85,7 +85,8 @@ En los dos casos, las reglas viven en la base de datos y no en el navegador, por
 - Corregir **[V, detalle P]**:
   - Todo se puede corregir hasta que se destape el marcador de ese año.
   - Quien registra puede editar o borrar mientras nadie más haya confirmado. Si cambia la actividad o la fecha, las
-    respuestas vuelven a *sin responder*. Después solo puede quitarse a sí mismo o añadir a alguien que faltaba.
+    respuestas vuelven a *sin responder*, y quien tuviera delante la versión anterior no puede contestar a la nueva sin
+    verla. Después solo puede quitarse a sí mismo o añadir a alguien que faltaba.
   - Cada participante puede cambiar su respuesta.
 
 ### Temporadas
