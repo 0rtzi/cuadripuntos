@@ -15,6 +15,7 @@ const MENSAJES = new Map([
   ['NO_A_TI', 'No puedes bloquearte a ti.'],
   ['NO_EXISTE', 'Esa persona ya no está en la lista.'],
   ['YA_TIENE_ACCESO', 'Esa persona ya tiene cuenta. Cambia su contraseña.'],
+  ['CUENTA_A_MEDIAS', 'Ese usuario tiene una cuenta a medias y no se ha podido limpiar. Vuelve a intentarlo en un momento.'],
   ['SIN_CUENTA', 'Esa persona no tiene cuenta. Primero dale acceso.'],
 ])
 

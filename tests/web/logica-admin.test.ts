@@ -24,6 +24,8 @@ function dobles({ admin = true, personas = [persona(ADMIN, 'ana', { admin: true 
     personas: vi.fn(async () => personas),
     crearCuenta: vi.fn(apuntar('crearCuenta', 'cuenta-nueva')),
     borrarCuenta: vi.fn(apuntar('borrarCuenta', undefined)),
+    buscarCuenta: vi.fn(async (): Promise<string | null> => 'huerfana'),
+    sinPersona: vi.fn(async (): Promise<boolean> => true),
     cambiarContrasena: vi.fn(apuntar('cambiarContrasena', undefined)),
     bloquearCuenta: vi.fn(apuntar('bloquearCuenta', undefined)),
     crearPersona: vi.fn(apuntar('crearPersona', undefined)),
@@ -235,5 +237,82 @@ describe('bloquear y desbloquear', () => {
     expect(await manejar({ tipo: 'bloquear', id: BENAT }, deps)).toEqual(OK)
     expect(await manejar({ tipo: 'desbloquear', id: BENAT }, deps)).toEqual(OK)
     expect(deps.bloquearCuenta).not.toHaveBeenCalled()
+  })
+})
+
+describe('cuentas a medias', () => {
+  const ALTAS = [
+    ['crear', NORA, `nora@${DOMINIO_INTERNO}`],
+    ['dar_acceso', { tipo: 'dar_acceso', id: BENAT, contrasena: 'ocho-letras' } as Accion, `benat@${DOMINIO_INTERNO}`],
+  ] as const
+
+  /** El correo ya existe en Auth: la primera vez (o siempre) no se puede abrir la cuenta. */
+  function conCorreoOcupado(siempre = false) {
+    const banco = dobles({ personas: [persona(BENAT, 'benat', { con_acceso: false })] })
+    const ocupado = async () => {
+      throw new Error('USUARIO_OCUPADO')
+    }
+    if (siempre) banco.deps.crearCuenta.mockImplementation(ocupado)
+    else banco.deps.crearCuenta.mockImplementationOnce(ocupado)
+    return banco
+  }
+
+  test.each(ALTAS)('%s borra la que no es de nadie y lo vuelve a intentar', async (_, accion, correo) => {
+    const { deps, pasos } = conCorreoOcupado()
+    expect(await manejar(accion, deps)).toEqual(OK)
+    expect(deps.buscarCuenta).toHaveBeenCalledWith(correo)
+    expect(deps.sinPersona).toHaveBeenCalledWith('huerfana')
+    expect(pasos[0]).toEqual(['borrarCuenta', 'huerfana'])
+    expect(pasos[1]).toEqual(['crearCuenta', correo, 'ocho-letras'])
+    expect(deps.crearCuenta).toHaveBeenCalledTimes(2)
+  })
+
+  test.each(ALTAS)('%s nunca borra una cuenta que es de alguien', async (_, accion) => {
+    const { deps } = conCorreoOcupado()
+    deps.sinPersona.mockResolvedValue(false)
+    expect(await manejar(accion, deps)).toEqual(error(400, 'USUARIO_OCUPADO'))
+    expect(deps.borrarCuenta).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['falla la consulta', () => Promise.reject(new Error('caída'))],
+    ['contesta null', () => Promise.resolve(null)],
+    ['contesta un texto', () => Promise.resolve('true')],
+    ['no contesta nada', () => Promise.resolve(undefined)],
+  ])('si %s no se borra nada y se dice que se repita', async (_, respuesta) => {
+    const { deps } = conCorreoOcupado()
+    deps.sinPersona.mockImplementation(respuesta as unknown as () => Promise<boolean>)
+    expect(await manejar(NORA, deps)).toEqual(error(400, 'CUENTA_A_MEDIAS'))
+    expect(deps.borrarCuenta).not.toHaveBeenCalled()
+  })
+
+  test.each(['buscarCuenta', 'borrarCuenta'] as const)('si falla %s, también', async (paso) => {
+    const { deps } = conCorreoOcupado()
+    deps[paso].mockRejectedValue(new Error('caída'))
+    expect(await manejar(NORA, deps)).toEqual(error(400, 'CUENTA_A_MEDIAS'))
+    expect(deps.crearCuenta).toHaveBeenCalledTimes(1)
+  })
+
+  test('si no se encuentra la cuenta, no se borra nada', async () => {
+    const { deps } = conCorreoOcupado()
+    deps.buscarCuenta.mockResolvedValue(null)
+    expect(await manejar(NORA, deps)).toEqual(error(400, 'CUENTA_A_MEDIAS'))
+    expect(deps.borrarCuenta).not.toHaveBeenCalled()
+  })
+
+  test('lo intenta una sola vez más', async () => {
+    const { deps } = conCorreoOcupado(true)
+    expect(await manejar(NORA, deps)).toEqual(error(400, 'USUARIO_OCUPADO'))
+    expect(deps.crearCuenta).toHaveBeenCalledTimes(2)
+    expect(deps.borrarCuenta).toHaveBeenCalledTimes(1)
+  })
+
+  test('al deshacer un alta tampoco se borra una cuenta que ya es de alguien', async () => {
+    const { deps } = dobles()
+    // La persona se guardó, pero la respuesta se perdió.
+    deps.crearPersona.mockRejectedValue(new Error('se cortó'))
+    deps.sinPersona.mockResolvedValue(false)
+    expect(await manejar(NORA, deps)).toEqual(error(500, 'DESCONOCIDO'))
+    expect(deps.borrarCuenta).not.toHaveBeenCalled()
   })
 })

@@ -9,3 +9,17 @@ export const configurado = Boolean(url && clave)
 export const supabase = createClient(url || 'http://sin-configurar.invalid', clave || 'sin-configurar', {
   auth: { detectSessionInUrl: false },
 })
+
+let temporales = 0
+
+/** Un cliente de usar y tirar: su sesión vive solo en memoria y no toca la guardada. */
+export const clienteTemporal = () =>
+  createClient(url || 'http://sin-configurar.invalid', clave || 'sin-configurar', {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      // Uno distinto cada vez: auth-js avisa si dos clientes comparten clave.
+      storageKey: `cuadripuntos-temporal-${++temporales}`,
+    },
+  })

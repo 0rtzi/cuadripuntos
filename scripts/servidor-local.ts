@@ -135,6 +135,8 @@ async function administrar(cuenta: string, accion: Accion) {
       await bd.sql('delete from auth.users where id = $1', [id])
       cerrarSesiones(id)
     },
+    buscarCuenta: async (correo) => (await cuentaDe(correo)) ?? null,
+    sinPersona: (authId) => servicio.rpc('srv_cuenta_sin_persona', { p_auth_id: authId }),
     cambiarContrasena: async (id, contrasena) => void contrasenas.set(id, contrasena),
     bloquearCuenta: async (id, vetar) => void (vetar ? vetadas.add(id) : vetadas.delete(id)),
     crearPersona: (authId, { usuario, nombre, inicial, color }) =>

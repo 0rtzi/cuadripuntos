@@ -141,6 +141,7 @@ describe('administrar personas', () => {
     const authId = await cuentaNueva()
     for (const quien of ['ana', 'benat', null]) {
       const sesion = bd.como(quien)
+      await expect(sesion.rpc('srv_cuenta_sin_persona', { p_auth_id: authId })).rejects.toThrow(/permission denied/)
       await expect(sesion.rpc('srv_activar', { p_id: bd.id('dani'), p_activa: false })).rejects.toThrow(/permission denied/)
       await expect(sesion.rpc('srv_vincular', { p_id: bd.id('dani'), p_auth_id: authId })).rejects.toThrow(/permission denied/)
       await expect(sesion.rpc('srv_crear_persona', { p_auth_id: authId, ...NUEVA })).rejects.toThrow(/permission denied/)
@@ -179,6 +180,15 @@ describe('administrar personas', () => {
     await expect(bd.servicio().rpc('srv_vincular', { p_id: nadie, p_auth_id: authId })).rejects.toThrow('NO_EXISTE')
   })
 
+  test('srv_cuenta_sin_persona solo dice que sí cuando nadie la tiene, tampoco alguien bloqueado', async () => {
+    const sinPersona = (p_auth_id: string | null) => bd.servicio().rpc('srv_cuenta_sin_persona', { p_auth_id })
+    const [{ auth_id }] = await bd.sql<{ auth_id: string }>(`select auth_id from privado.persona where usuario = 'dani'`)
+    await bd.sql(`update privado.persona set activa = false where usuario = 'dani'`)
+    expect(await sinPersona(auth_id)).toBe(false)
+    expect(await sinPersona(await cuentaNueva())).toBe(true)
+    expect(await sinPersona(null)).toBe(false)
+  })
+
   test('srv_activar bloquea al momento, desbloquea y devuelve la cuenta', async () => {
     const [{ auth_id }] = await bd.sql<{ auth_id: string }>(`select auth_id from privado.persona where usuario = 'dani'`)
     expect(await bd.servicio().rpc('srv_activar', { p_id: bd.id('dani'), p_activa: false })).toBe(auth_id)
@@ -212,7 +222,7 @@ describe('permisos', () => {
           (nombre) => ({ nombre, autenticado: true, servicio: false }),
         ),
         // Solo para la Edge Function.
-        ...['srv_activar', 'srv_crear_persona', 'srv_vincular'].map((nombre) => ({
+        ...['srv_activar', 'srv_crear_persona', 'srv_cuenta_sin_persona', 'srv_vincular'].map((nombre) => ({
           nombre, autenticado: false, servicio: true,
         })),
       ]

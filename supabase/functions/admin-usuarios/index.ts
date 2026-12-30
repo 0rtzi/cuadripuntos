@@ -35,6 +35,12 @@ export default {
         return user!.id
       },
       borrarCuenta: async (id) => void (await auth(cuentas.deleteUser(id))),
+      // Auth no busca por correo: con un grupo tan pequeño basta una página.
+      buscarCuenta: async (correo) => {
+        const { users } = await auth(cuentas.listUsers({ page: 1, perPage: 1000 }))
+        return users.find((u) => u.email === correo)?.id ?? null
+      },
+      sinPersona: (authId) => rpc(supabaseAdmin.rpc('srv_cuenta_sin_persona', { p_auth_id: authId })),
       cambiarContrasena: async (id, password) => void (await auth(cuentas.updateUserById(id, { password }))),
       bloquearCuenta: async (id, bloqueada) =>
         void (await auth(cuentas.updateUserById(id, { ban_duration: bloqueada ? '876000h' : 'none' }))),

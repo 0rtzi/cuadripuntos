@@ -32,6 +32,10 @@ export interface Deps {
   personas(): Promise<PersonaAdmin[]>
   crearCuenta(correo: string, contrasena: string): Promise<string>
   borrarCuenta(authId: string): Promise<void>
+  /** La cuenta con exactamente ese correo, o null. */
+  buscarCuenta(correo: string): Promise<string | null>
+  /** srv_cuenta_sin_persona: si no es de ninguna persona. */
+  sinPersona(authId: string): Promise<boolean>
   cambiarContrasena(authId: string, contrasena: string): Promise<void>
   bloquearCuenta(authId: string, bloqueada: boolean): Promise<void>
   crearPersona(authId: string, datos: Datos): Promise<unknown>
@@ -57,6 +61,7 @@ const ESTADOS = new Map([
   ['YA_TIENE_ACCESO', 400],
   ['USUARIO_OCUPADO', 400],
   ['COLOR_OCUPADO', 400],
+  ['CUENTA_A_MEDIAS', 400],
 ])
 
 const CAMPOS = new Map<string, string[]>([
@@ -103,14 +108,42 @@ function leer(cuerpo: unknown): Accion {
   return accion
 }
 
+/** Borrar no tiene vuelta: solo si la base de datos dice en este momento, y sin dudas, que no es de nadie. */
+async function borrarSiEsDeNadie(deps: Deps, authId: string): Promise<boolean> {
+  const libre: unknown = await deps.sinPersona(authId)
+  if (libre === false) return false
+  if (libre !== true) fallar('CUENTA_A_MEDIAS')
+  await deps.borrarCuenta(authId)
+  return true
+}
+
+/**
+ * Si el correo ya está en Auth sin ser de nadie (un alta que se quedó a medias), borra esa cuenta y lo intenta una
+ * vez más.
+ */
+async function abrirCuenta(deps: Deps, correo: string, contrasena: string): Promise<string> {
+  try {
+    return await deps.crearCuenta(correo, contrasena)
+  } catch (fallo) {
+    if (!(fallo instanceof Error && fallo.message === 'USUARIO_OCUPADO')) throw fallo
+    const borrada = await deps
+      .buscarCuenta(correo)
+      .then((anterior) => borrarSiEsDeNadie(deps, anterior ?? fallar('CUENTA_A_MEDIAS')))
+      .catch(() => fallar('CUENTA_A_MEDIAS'))
+    // No se ha borrado porque es de alguien: el usuario está ocupado de verdad.
+    if (!borrada) throw fallo
+    return deps.crearCuenta(correo, contrasena)
+  }
+}
+
 /** Abre una cuenta y hace con ella lo que toque; si eso falla, la cuenta no se queda huérfana. */
 async function conCuentaNueva(deps: Deps, usuario: string, contrasena: string, usar: (authId: string) => Promise<unknown>) {
-  const authId = await deps.crearCuenta(`${usuario}@${DOMINIO}`, contrasena)
+  const authId = await abrirCuenta(deps, `${usuario}@${DOMINIO}`, contrasena)
   try {
     await usar(authId)
   } catch (fallo) {
-    // Si tampoco se puede borrar, importa el primer fallo.
-    await deps.borrarCuenta(authId).catch(() => {})
+    // Si tampoco se puede borrar, importa el primer fallo; la recogerá el siguiente intento.
+    await borrarSiEsDeNadie(deps, authId).catch(() => false)
     throw fallo
   }
 }

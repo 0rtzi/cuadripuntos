@@ -2,7 +2,7 @@ import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { alPerderAcceso, cambiarDeSesion, generacionActual, leerSesion, llamar } from './api'
 import { correoInterno } from './correo'
 import { ErrorApp, mensajeDe } from './errores'
-import { supabase } from './supabase'
+import { clienteTemporal, supabase } from './supabase'
 import type { Perfil } from './tipos'
 
 export const sesion = $state({
@@ -89,32 +89,64 @@ export async function salir(): Promise<void> {
   await supabase.auth.signOut({ scope: 'local' })
 }
 
-/** Cambia la contraseña propia. Antes comprueba la actual volviendo a entrar con ella. */
-export async function cambiarContrasena(actual: string, nueva: string): Promise<void> {
-  if (!sesion.perfil) throw new ErrorApp('SIN_ACCESO')
-  const generacion = generacionActual()
-  const comprobacion = await supabase.auth.signInWithPassword({
-    email: correoInterno(sesion.perfil.usuario),
-    password: actual,
-  })
-  if (generacion !== generacionActual()) {
-    // Se ha salido mientras tanto: la sesión que acaba de abrir la comprobación no puede quedarse.
-    if (!sesion.perfil) await supabase.auth.signOut({ scope: 'local' })
+// Lo que contesta Auth cuando la sesión con la que se le habla ya no existe.
+function fallarCambio(error: { code?: string; status?: number; name?: string }, generacion: number): never {
+  const muerta =
+    error.name === 'AuthSessionMissingError' ||
+    error.status === 401 ||
+    error.status === 403 ||
+    error.code === 'user_banned'
+  if (muerta) {
+    if (generacion === generacionActual()) perderAcceso()
     throw new ErrorApp('SIN_ACCESO')
   }
-  if (comprobacion.error) {
-    if (comprobacion.error.code === 'user_banned') {
-      perderAcceso()
-      throw new ErrorApp('SIN_ACCESO')
-    }
-    const fallo = errorDeAuth(comprobacion.error)
-    throw fallo.codigo === 'CREDENCIALES' ? new ErrorApp('CONTRASENA_ACTUAL') : fallo
-  }
-
-  const { error } = await supabase.auth.updateUser({ password: nueva })
-  if (!error) return
   if (error.code === 'same_password') throw new ErrorApp('CONTRASENA_IGUAL')
   if (error.code === 'weak_password') throw new ErrorApp('CONTRASENA_DEBIL')
   const fallo = errorDeAuth(error)
   throw fallo.codigo === 'CREDENCIALES' ? new ErrorApp('DESCONOCIDO') : fallo
+}
+
+/**
+ * Cambia la contraseña propia, comprobando antes la actual. auth-js guarda la sesión cada vez que una de estas
+ * llamadas termina, también si entretanto se ha salido o ha entrado otra persona: por eso se hacen con clientes
+ * temporales y la sesión guardada no se escribe nunca.
+ */
+export async function cambiarContrasena(actual: string, nueva: string): Promise<void> {
+  if (!sesion.perfil) throw new ErrorApp('SIN_ACCESO')
+  const generacion = generacionActual()
+  const exigirLaMisma = () => {
+    if (generacion !== generacionActual()) throw new ErrorApp('SIN_ACCESO')
+  }
+
+  const comprobador = clienteTemporal()
+  const comprobacion = await comprobador.auth.signInWithPassword({
+    email: correoInterno(sesion.perfil.usuario),
+    password: actual,
+  })
+  if (comprobacion.error) {
+    exigirLaMisma()
+    if (comprobacion.error.code === 'user_banned') fallarCambio(comprobacion.error, generacion)
+    const fallo = errorDeAuth(comprobacion.error)
+    throw fallo.codigo === 'CREDENCIALES' ? new ErrorApp('CONTRASENA_ACTUAL') : fallo
+  }
+  await comprobador.auth.signOut({ scope: 'local' })
+
+  const guardada = await leerSesion()
+  exigirLaMisma()
+  // En otra pestaña puede haber entrado otra persona: su contraseña no se toca.
+  if (!guardada || guardada.user.id !== comprobacion.data.user.id) throw new ErrorApp('SIN_ACCESO')
+  // Con un token a punto de caducar, setSession lo renovaría y dejaría inservible el de la sesión guardada.
+  if ((guardada.expires_at ?? 0) * 1000 - Date.now() < 10_000) throw new ErrorApp('SIN_CONEXION')
+
+  // Al cambiar la contraseña, Auth cierra todas las sesiones menos la que lo pide. Por eso se pide con una copia de
+  // la guardada, y este cliente no cierra sesión: cerraría la de verdad.
+  const emisor = clienteTemporal()
+  const copia = await emisor.auth.setSession({
+    access_token: guardada.access_token,
+    refresh_token: guardada.refresh_token,
+  })
+  exigirLaMisma()
+  if (copia.error) fallarCambio(copia.error, generacion)
+  const { error } = await emisor.auth.updateUser({ password: nueva })
+  if (error) fallarCambio(error, generacion)
 }

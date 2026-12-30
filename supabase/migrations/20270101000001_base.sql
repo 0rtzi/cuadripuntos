@@ -206,6 +206,14 @@ begin
   end if;
 end $$;
 
+-- Antes de borrar una cuenta: solo un «sí» rotundo permite hacerlo.
+create function public.srv_cuenta_sin_persona(p_auth_id uuid) returns boolean
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  return p_auth_id is not null and not exists (select from privado.persona where auth_id = p_auth_id);
+end $$;
+
 -- Devuelve la cuenta de la persona (null si no tiene) para vetarla o cambiarle la contraseña en Auth.
 create function public.srv_activar(p_id uuid, p_activa boolean) returns uuid
 language plpgsql security definer set search_path = ''
@@ -231,5 +239,6 @@ to authenticated;
 grant execute on function
   public.srv_crear_persona(uuid, text, text, text, text),
   public.srv_vincular(uuid, uuid),
+  public.srv_cuenta_sin_persona(uuid),
   public.srv_activar(uuid, boolean)
 to service_role;

@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, screen } from '@testing-library/svelte'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../../src/App.svelte'
 import { ir } from '../../src/lib/ruta.svelte'
 import { sesion } from '../../src/lib/sesion.svelte'
-import { conSesion, reiniciar, respuesta, supabase, PERFIL } from './supabase-falso'
+import { conSesion, reiniciar, respuesta, supabase, temporal, PERFIL } from './supabase-falso'
 
 vi.mock('../../src/lib/supabase', () => import('./supabase-falso'))
 
@@ -41,28 +41,27 @@ describe('Tu cuenta', () => {
     expect(await screen.findByRole('link', { name: 'Administración' })).toHaveAttribute('href', '#/administracion')
   })
 
-  test('comprueba la contraseña actual volviendo a entrar y después la cambia', async () => {
+  test('comprueba la contraseña actual entrando aparte y después la cambia', async () => {
     render(App)
     await cambiar()
     expect(await screen.findByText('Contraseña cambiada.')).toBeInTheDocument()
-    expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({
+    expect(temporal.auth.signInWithPassword).toHaveBeenCalledWith({
       email: 'ana@cuadripuntos.invalid',
       password: 'la-de-antes',
     })
-    expect(supabase.auth.updateUser).toHaveBeenCalledWith({ password: 'la-nueva-1' })
-    expect(supabase.auth.signInWithPassword.mock.invocationCallOrder[0]).toBeLessThan(
-      supabase.auth.updateUser.mock.invocationCallOrder[0],
-    )
+    expect(temporal.auth.setSession).toHaveBeenCalledWith({ access_token: 'acceso', refresh_token: 'renovacion' })
+    expect(temporal.auth.updateUser).toHaveBeenCalledWith({ password: 'la-nueva-1' })
+    expect(supabase.auth.signInWithPassword).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Contraseña actual')).toHaveValue('')
     expect(screen.getByLabelText('Contraseña nueva')).toHaveValue('')
   })
 
   test('si la actual no coincide no cambia nada y conserva lo escrito', async () => {
-    supabase.auth.signInWithPassword.mockResolvedValue({ data: {}, error: { code: 'invalid_credentials', status: 400 } })
+    temporal.auth.signInWithPassword.mockResolvedValue({ data: {}, error: { code: 'invalid_credentials', status: 400 } })
     render(App)
     await cambiar()
     expect(await screen.findByRole('alert')).toHaveTextContent('La contraseña actual no coincide.')
-    expect(supabase.auth.updateUser).not.toHaveBeenCalled()
+    expect(temporal.auth.updateUser).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Contraseña nueva')).toHaveValue('la-nueva-1')
   })
 
@@ -70,14 +69,14 @@ describe('Tu cuenta', () => {
     render(App)
     await cambiar('la-de-antes', 'siete77')
     expect(await screen.findByRole('alert')).toHaveTextContent('al menos 8 caracteres')
-    expect(supabase.auth.signInWithPassword).not.toHaveBeenCalled()
+    expect(temporal.auth.signInWithPassword).not.toHaveBeenCalled()
   })
 
   test.each([
     [{ code: 'same_password', status: 422 }, 'distinta de la actual'],
     [{ name: 'AuthRetryableFetchError', status: 0 }, 'No hay conexión.'],
   ])('si Auth responde %o lo explica y deja reintentar', async (error, texto) => {
-    supabase.auth.updateUser.mockResolvedValue({ data: {}, error })
+    temporal.auth.updateUser.mockResolvedValue({ data: {}, error })
     render(App)
     await cambiar()
     expect(await screen.findByRole('alert')).toHaveTextContent(texto)
@@ -89,18 +88,13 @@ describe('Tu cuenta', () => {
     await cambiar()
     await fireEvent.click(screen.getByRole('button', { name: /Cambia/ }))
     await screen.findByText('Contraseña cambiada.')
-    expect(supabase.auth.updateUser).toHaveBeenCalledTimes(1)
+    expect(temporal.auth.updateUser).toHaveBeenCalledTimes(1)
   })
 
-  test('salir mientras se comprueba la contraseña no vuelve a dejar una sesión guardada', async () => {
-    let contestar!: (valor: unknown) => void
-    supabase.auth.signInWithPassword.mockReturnValue(new Promise((resolver) => (contestar = resolver)))
+  test('si Auth ya no reconoce la sesión, vuelve a Entrar con el aviso', async () => {
+    temporal.auth.updateUser.mockResolvedValue({ data: {}, error: { name: 'AuthSessionMissingError', status: 400 } })
     render(App)
     await cambiar()
-    await fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
-    supabase.auth.signOut.mockClear()
-    contestar({ data: {}, error: null })
-    await waitFor(() => expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' }))
-    expect(supabase.auth.updateUser).not.toHaveBeenCalled()
+    expect(await screen.findByText('Tu sesión se ha cerrado. Vuelve a entrar.')).toBeInTheDocument()
   })
 })
