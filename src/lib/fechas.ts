@@ -8,12 +8,15 @@ const enMadrid = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 })
 
+/** El día (AAAA-MM-DD) que era en Madrid en ese momento. */
+export const diaEnMadrid = (momento: string): string => enMadrid.format(new Date(momento))
+
 /**
  * Cuánto le queda a algo que vence en `vence`, contando días de calendario desde `hoy` (AAAA-MM-DD). Del servidor no
  * llega la hora, así que el último día y la víspera se dicen con palabras y no con un número de horas.
  */
 export function plazo(vence: string, hoy: string): string {
-  const dias = Math.round((Date.parse(enMadrid.format(new Date(vence))) - Date.parse(hoy)) / 86_400_000)
+  const dias = Math.round((Date.parse(diaEnMadrid(vence)) - Date.parse(hoy)) / 86_400_000)
   if (dias <= 0) return 'Queda menos de un día.'
   return dias === 1 ? 'Se cierra mañana.' : `Quedan ${dias} días.`
 }

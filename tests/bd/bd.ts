@@ -36,6 +36,8 @@ interface Llamadas {
 
 export interface Bd {
   sql<T>(texto: string, params?: unknown[]): Promise<T[]>
+  /** Como el editor SQL de Supabase: una o varias órdenes seguidas, todo o nada. Devuelve las filas de la última. */
+  editor<T>(texto: string): Promise<T[]>
   fijarAhora(iso: string): Promise<void>
   como(usuario: string | null): Llamadas
   /** Como como(), pero con el identificador de la cuenta: para las que se crean después. */
@@ -45,7 +47,8 @@ export interface Bd {
   id(usuario: string): string
 }
 
-export async function crearBd(): Promise<Bd> {
+/** Con `personas: []`, como un proyecto recién creado. */
+export async function crearBd({ personas: iniciales = PERSONAS } = {}): Promise<Bd> {
   const pg = new PGlite()
   await pg.exec(SUPABASE_DE_MENTIRA)
   for (const archivo of readdirSync(MIGRACIONES).filter((a) => a.endsWith('.sql')).sort()) {
@@ -53,7 +56,7 @@ export async function crearBd(): Promise<Bd> {
   }
 
   const personas = new Map<string, { id: string; authId: string }>()
-  for (const [usuario, nombre, inicial, color] of PERSONAS) {
+  for (const [usuario, nombre, inicial, color] of iniciales) {
     const authId = crypto.randomUUID()
     await pg.query('insert into auth.users(id) values ($1)', [authId])
     const { rows } = await pg.query<{ id: string }>(
@@ -103,6 +106,9 @@ export async function crearBd(): Promise<Bd> {
   return {
     async sql<T>(texto: string, params?: unknown[]) {
       return (await pg.query<T>(texto, params)).rows
+    },
+    async editor<T>(texto: string) {
+      return ((await pg.exec(texto)).at(-1)?.rows ?? []) as T[]
     },
     async fijarAhora(iso) {
       const instante = new Date(iso).toISOString()

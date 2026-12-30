@@ -233,7 +233,7 @@ describe('permisos', () => {
     expect(funciones).toEqual(
       [
         ...[
-          'admin_corregir_actividad', 'admin_editar_persona', 'admin_personas', 'anadir_personas', 'borrar_registro',
+          'admin_copia', 'admin_corregir_actividad', 'admin_editar_persona', 'admin_personas', 'anadir_personas', 'borrar_registro',
           'catalogo', 'editar_registro', 'estado_temporada', 'mi_perfil', 'mis_pistas', 'mis_registros', 'pendientes',
           'personas_activas', 'proponer_alta', 'proponer_cambio', 'proponer_retirada', 'registrar', 'responder',
           'retirar_propuesta', 'ultimas_votaciones', 'votaciones_abiertas', 'votar',

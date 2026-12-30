@@ -5,6 +5,7 @@
   import Estado from '../componentes/Estado.svelte'
   import { administrar, llamar } from '../lib/api'
   import { seLee } from '../lib/color'
+  import { descargarCopia } from '../lib/copia'
   import { ErrorApp } from '../lib/errores'
   import { cargarPerfil, sesion } from '../lib/sesion.svelte'
   import type { Persona } from '../lib/tipos'
@@ -180,6 +181,24 @@
     if (await hacer(id, () => administrar({ tipo: 'desbloquear', id }), hecho)) aMedias.delete(id)
   }
 
+  let preparandoCopia = $state(false)
+  /** Cómo ha ido la última copia. De lo que contiene no llega nada aquí: verlo estropearía la sorpresa. */
+  let copia = $state<{ texto: string; error: boolean } | null>(null)
+
+  async function copiar() {
+    if (preparandoCopia) return
+    preparandoCopia = true
+    copia = null
+    try {
+      const archivo = await descargarCopia()
+      copia = { texto: `Copia preparada: busca ${archivo} en tus descargas y guárdala en un sitio privado.`, error: false }
+    } catch (fallo) {
+      copia = { texto: `No se ha guardado ninguna copia. ${mensaje(fallo)}`, error: true }
+    } finally {
+      preparandoCopia = false
+    }
+  }
+
   const enfocar = (elemento: HTMLElement) => elemento.focus()
 </script>
 
@@ -329,6 +348,27 @@
       </ul>
     </section>
   {/if}
+
+  <section>
+    <h2 class="titular">Copia de seguridad</h2>
+    <p>Es lo único que permite recuperar los datos si se pierden. Descarga una al mes.</p>
+    <p id="copia-aviso">
+      <strong>El archivo contiene los registros de todo el mundo. Si lo abres, te estropeas la sorpresa.</strong>
+    </p>
+    <button
+      type="button"
+      class="boton"
+      aria-disabled={preparandoCopia}
+      aria-describedby="copia-aviso"
+      onclick={copiar}
+    >
+      {preparandoCopia ? 'Preparando la copia…' : 'Descargar copia de seguridad'}
+    </button>
+    <div role="status">
+      {#if copia && !copia.error}<p class="mensaje mensaje-hecho">{copia.texto}</p>{/if}
+    </div>
+    {#if copia?.error}<p class="mensaje mensaje-error" role="alert">{copia.texto}</p>{/if}
+  </section>
 </div>
 
 <style>
@@ -386,7 +426,8 @@
     gap: 16px;
   }
 
-  .quien p {
+  .quien p,
+  .mensaje {
     min-width: 0;
     overflow-wrap: anywhere;
   }

@@ -7,3 +7,6 @@ node_modules/
 dist/
 .env*
 !.env.example
+
+# Copias de seguridad: llevan los datos del grupo y este repositorio es público
+cuadripuntos-*.json
