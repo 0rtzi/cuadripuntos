@@ -5,6 +5,9 @@
   import { RUTAS, ruta } from './lib/ruta.svelte'
   import { iniciar, sesion, vigilar } from './lib/sesion.svelte'
   import { configurado } from './lib/supabase'
+  import { mensajeDe } from './lib/errores'
+  import Administracion from './pantallas/Administracion.svelte'
+  import Cuenta from './pantallas/Cuenta.svelte'
   import Entrar from './pantallas/Entrar.svelte'
 
   onMount(() => {
@@ -33,10 +36,16 @@
 {:else}
   <!-- La tarea 9 pondrá el número real de pendientes. -->
   <Marco pendientes={0}>
-    <div class="provisional">
-      <h1 class="titular">{RUTAS[ruta.actual]}</h1>
-      <p>Próximamente</p>
-    </div>
+    {#if ruta.actual === '#/cuenta'}
+      <Cuenta />
+    {:else if ruta.actual === '#/administracion' && sesion.perfil.admin}
+      <Administracion />
+    {:else}
+      <div class="provisional">
+        <h1 class="titular">{RUTAS[ruta.actual]}</h1>
+        <p>{ruta.actual === '#/administracion' ? mensajeDe('SOLO_ADMIN') : 'Próximamente'}</p>
+      </div>
+    {/if}
   </Marco>
 {/if}
 

@@ -27,13 +27,15 @@ function cerradaSinPedirlo() {
   sesion.aviso = mensajeDe('SIN_ACCESO')
 }
 
-alPerderAcceso(() => {
+function perderAcceso() {
   cerradaSinPedirlo()
   void supabase.auth.signOut({ scope: 'local' })
-})
+}
+
+alPerderAcceso(perderAcceso)
 
 /** Pide el perfil. Si entretanto la sesión se ha cerrado o es otra, la respuesta no se usa. */
-async function cargarPerfil(generacion = generacionActual()) {
+export async function cargarPerfil(generacion = generacionActual()) {
   const perfil = await llamar<Perfil>('mi_perfil')
   if (generacion !== generacionActual()) return
   sesion.perfil = perfil
@@ -85,4 +87,34 @@ export async function salir(): Promise<void> {
   sesion.aviso = null
   // «local»: cierra este dispositivo, también sin conexión.
   await supabase.auth.signOut({ scope: 'local' })
+}
+
+/** Cambia la contraseña propia. Antes comprueba la actual volviendo a entrar con ella. */
+export async function cambiarContrasena(actual: string, nueva: string): Promise<void> {
+  if (!sesion.perfil) throw new ErrorApp('SIN_ACCESO')
+  const generacion = generacionActual()
+  const comprobacion = await supabase.auth.signInWithPassword({
+    email: correoInterno(sesion.perfil.usuario),
+    password: actual,
+  })
+  if (generacion !== generacionActual()) {
+    // Se ha salido mientras tanto: la sesión que acaba de abrir la comprobación no puede quedarse.
+    if (!sesion.perfil) await supabase.auth.signOut({ scope: 'local' })
+    throw new ErrorApp('SIN_ACCESO')
+  }
+  if (comprobacion.error) {
+    if (comprobacion.error.code === 'user_banned') {
+      perderAcceso()
+      throw new ErrorApp('SIN_ACCESO')
+    }
+    const fallo = errorDeAuth(comprobacion.error)
+    throw fallo.codigo === 'CREDENCIALES' ? new ErrorApp('CONTRASENA_ACTUAL') : fallo
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: nueva })
+  if (!error) return
+  if (error.code === 'same_password') throw new ErrorApp('CONTRASENA_IGUAL')
+  if (error.code === 'weak_password') throw new ErrorApp('CONTRASENA_DEBIL')
+  const fallo = errorDeAuth(error)
+  throw fallo.codigo === 'CREDENCIALES' ? new ErrorApp('DESCONOCIDO') : fallo
 }

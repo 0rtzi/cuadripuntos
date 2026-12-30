@@ -79,6 +79,117 @@ describe('personas', () => {
   })
 })
 
+describe('administrar personas', () => {
+  const NUEVA = { p_usuario: 'nora', p_nombre: 'Nora', p_inicial: 'N', p_color: '#123456' }
+
+  async function cuentaNueva() {
+    const authId = crypto.randomUUID()
+    await bd.sql('insert into auth.users(id) values ($1)', [authId])
+    return authId
+  }
+
+  test('admin_personas enseña a todas, también bloqueadas y sin cuenta, y solo lo necesario', async () => {
+    await bd.sql(`update privado.persona set activa = false where usuario = 'dani'`)
+    await bd.sql(`update privado.persona set auth_id = null where usuario = 'eva'`)
+    const personas = await bd.como('ana').rpc<{ usuario: string }[]>('admin_personas')
+    expect(personas).toHaveLength(8)
+    expect(personas.find((p) => p.usuario === 'ana')).toEqual({
+      id: bd.id('ana'), usuario: 'ana', nombre: 'Ana', inicial: 'A', color: '#ff5a38',
+      activa: true, admin: true, con_acceso: true,
+    })
+    expect(personas.find((p) => p.usuario === 'dani')).toMatchObject({ activa: false, con_acceso: true })
+    expect(personas.find((p) => p.usuario === 'eva')).toMatchObject({ activa: true, con_acceso: false })
+  })
+
+  test('solo quien administra lista y edita', async () => {
+    await expect(bd.como('benat').rpc('admin_personas')).rejects.toThrow('SOLO_ADMIN')
+    const cambio = { p_id: bd.id('carla'), p_nombre: 'X', p_inicial: 'X', p_color: '#000000' }
+    await expect(bd.como('benat').rpc('admin_editar_persona', cambio)).rejects.toThrow('SOLO_ADMIN')
+    await expect(bd.como(null).rpc('admin_personas')).rejects.toThrow(/permission denied/)
+    expect(await bd.como('carla').rpc('mi_perfil')).toMatchObject({ nombre: 'Carla' })
+  })
+
+  test('un administrador bloqueado ya no administra', async () => {
+    await bd.sql(`update privado.persona set activa = false where usuario = 'ana'`)
+    await expect(bd.como('ana').rpc('admin_personas')).rejects.toThrow('SIN_ACCESO')
+  })
+
+  test('editar recorta los espacios y normaliza inicial y color', async () => {
+    await bd.como('ana').rpc('admin_editar_persona', {
+      p_id: bd.id('carla'), p_nombre: '  Carlota ', p_inicial: ' ñ ', p_color: ' #ABCDEF ',
+    })
+    expect(await bd.como('carla').rpc('mi_perfil')).toMatchObject({
+      usuario: 'carla', nombre: 'Carlota', inicial: 'Ñ', color: '#abcdef',
+    })
+  })
+
+  test.each([
+    [{ p_nombre: '   ' }, 'DATOS_NO_VALIDOS'],
+    [{ p_nombre: 'x'.repeat(31) }, 'DATOS_NO_VALIDOS'],
+    [{ p_nombre: null }, 'DATOS_NO_VALIDOS'],
+    [{ p_inicial: 'AB' }, 'DATOS_NO_VALIDOS'],
+    [{ p_inicial: '' }, 'DATOS_NO_VALIDOS'],
+    [{ p_color: 'red' }, 'DATOS_NO_VALIDOS'],
+    [{ p_color: '#FF5A38' }, 'COLOR_OCUPADO'],
+    [{ p_id: '00000000-0000-4000-8000-000000000000' }, 'NO_EXISTE'],
+  ])('editar con %o da %s', async (cambio, codigo) => {
+    const datos = { p_id: bd.id('carla'), p_nombre: 'Carla', p_inicial: 'C', p_color: '#ffc72e', ...cambio }
+    await expect(bd.como('ana').rpc('admin_editar_persona', datos)).rejects.toThrow(codigo)
+  })
+
+  test('las funciones del servicio no se llaman desde la web, ni siendo administrador', async () => {
+    const authId = await cuentaNueva()
+    for (const quien of ['ana', 'benat', null]) {
+      const sesion = bd.como(quien)
+      await expect(sesion.rpc('srv_activar', { p_id: bd.id('dani'), p_activa: false })).rejects.toThrow(/permission denied/)
+      await expect(sesion.rpc('srv_vincular', { p_id: bd.id('dani'), p_auth_id: authId })).rejects.toThrow(/permission denied/)
+      await expect(sesion.rpc('srv_crear_persona', { p_auth_id: authId, ...NUEVA })).rejects.toThrow(/permission denied/)
+    }
+  })
+
+  test('el rol de servicio no lee tablas', async () => {
+    await expect(bd.servicio().sql('select * from privado.persona')).rejects.toThrow(/permission denied/)
+  })
+
+  test('srv_crear_persona crea a alguien que ya puede entrar', async () => {
+    const authId = await cuentaNueva()
+    const id = await bd.servicio().rpc('srv_crear_persona', { p_auth_id: authId, ...NUEVA })
+    expect(await bd.cuenta(authId).rpc('mi_perfil')).toEqual({
+      id, usuario: 'nora', nombre: 'Nora', inicial: 'N', color: '#123456', admin: false,
+    })
+  })
+
+  test.each([
+    [{ p_usuario: 'ana' }, 'USUARIO_OCUPADO'],
+    [{ p_color: '#ff5a38' }, 'COLOR_OCUPADO'],
+    [{ p_usuario: 'con espacio' }, 'DATOS_NO_VALIDOS'],
+    [{ p_nombre: '' }, 'DATOS_NO_VALIDOS'],
+  ])('srv_crear_persona con %o da %s', async (cambio, codigo) => {
+    const p_auth_id = await cuentaNueva()
+    await expect(bd.servicio().rpc('srv_crear_persona', { p_auth_id, ...NUEVA, ...cambio })).rejects.toThrow(codigo)
+  })
+
+  test('srv_vincular solo da cuenta a quien no la tiene', async () => {
+    const authId = await cuentaNueva()
+    await expect(bd.servicio().rpc('srv_vincular', { p_id: bd.id('eva'), p_auth_id: authId })).rejects.toThrow('YA_TIENE_ACCESO')
+    await bd.sql(`update privado.persona set auth_id = null where usuario = 'eva'`)
+    await bd.servicio().rpc('srv_vincular', { p_id: bd.id('eva'), p_auth_id: authId })
+    expect(await bd.cuenta(authId).rpc('mi_perfil')).toMatchObject({ usuario: 'eva' })
+    const nadie = '00000000-0000-4000-8000-000000000000'
+    await expect(bd.servicio().rpc('srv_vincular', { p_id: nadie, p_auth_id: authId })).rejects.toThrow('NO_EXISTE')
+  })
+
+  test('srv_activar bloquea al momento, desbloquea y devuelve la cuenta', async () => {
+    const [{ auth_id }] = await bd.sql<{ auth_id: string }>(`select auth_id from privado.persona where usuario = 'dani'`)
+    expect(await bd.servicio().rpc('srv_activar', { p_id: bd.id('dani'), p_activa: false })).toBe(auth_id)
+    await expect(bd.como('dani').rpc('mi_perfil')).rejects.toThrow('SIN_ACCESO')
+    expect(await bd.servicio().rpc('srv_activar', { p_id: bd.id('dani'), p_activa: true })).toBe(auth_id)
+    await expect(bd.como('dani').rpc('mi_perfil')).resolves.toMatchObject({ usuario: 'dani' })
+    const nadie = '00000000-0000-4000-8000-000000000000'
+    await expect(bd.servicio().rpc('srv_activar', { p_id: nadie, p_activa: false })).rejects.toThrow('NO_EXISTE')
+  })
+})
+
 describe('permisos', () => {
   test('nadie lee tablas ni usa funciones internas', async () => {
     for (const quien of ['ana', 'benat', null]) {
@@ -96,9 +207,17 @@ describe('permisos', () => {
         has_function_privilege('service_role', oid, 'execute') as servicio
       from pg_proc where pronamespace = 'public'::regnamespace order by proname`)
     expect(funciones).toEqual(
-      ['estado_temporada', 'mi_perfil', 'personas_activas'].map((nombre) => ({
-        nombre, definer: true, ajustes: ['search_path=""'], autenticado: true, anonimo: false, servicio: false,
-      })),
+      [
+        ...['admin_editar_persona', 'admin_personas', 'estado_temporada', 'mi_perfil', 'personas_activas'].map(
+          (nombre) => ({ nombre, autenticado: true, servicio: false }),
+        ),
+        // Solo para la Edge Function.
+        ...['srv_activar', 'srv_crear_persona', 'srv_vincular'].map((nombre) => ({
+          nombre, autenticado: false, servicio: true,
+        })),
+      ]
+        .sort((a, b) => a.nombre.localeCompare(b.nombre))
+        .map((funcion) => ({ ...funcion, definer: true, ajustes: ['search_path=""'], anonimo: false })),
     )
   })
 

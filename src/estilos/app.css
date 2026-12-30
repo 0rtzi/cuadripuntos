@@ -109,6 +109,60 @@ textarea {
   outline-offset: 2px;
 }
 
+/* Formularios de dentro de la aplicación. */
+.formulario {
+  display: grid;
+  gap: 8px;
+}
+
+.formulario label {
+  font-weight: 700;
+}
+
+.formulario input:not(.oculto) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 2px solid var(--tinta);
+  border-radius: 0;
+  background: var(--blanco);
+}
+
+.formulario input[type='color'] {
+  padding: 4px;
+  cursor: pointer;
+}
+
+.formulario input[aria-describedby] {
+  margin-bottom: 0;
+}
+
+.nota {
+  margin-bottom: 8px;
+}
+
+.mensaje {
+  padding: 12px;
+  border: 2px solid var(--tinta);
+  font-weight: 700;
+}
+
+.mensaje-error {
+  background: var(--rosa);
+}
+
+.mensaje-hecho {
+  background: var(--menta);
+}
+
+.botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* Solo para lectores de pantalla. */
 .oculto {
   position: absolute;

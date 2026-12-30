@@ -10,12 +10,14 @@ export const supabase = {
     getSession: vi.fn(),
     signInWithPassword: vi.fn(),
     signOut: vi.fn(),
+    updateUser: vi.fn(),
     onAuthStateChange: vi.fn((oyente: (evento: string) => void) => {
       avisar = oyente
       return { data: { subscription: { unsubscribe() {} } } }
     }),
   },
   rpc: vi.fn(),
+  functions: { invoke: vi.fn() },
 }
 
 export const configurado = true
@@ -37,5 +39,7 @@ export function reiniciar() {
   supabase.auth.getSession.mockReset().mockResolvedValue({ data: { session: null }, error: null })
   supabase.auth.signInWithPassword.mockReset().mockResolvedValue({ data: {}, error: null })
   supabase.auth.signOut.mockReset().mockResolvedValue({ error: null })
+  supabase.auth.updateUser.mockReset().mockResolvedValue({ data: {}, error: null })
   supabase.rpc.mockReset().mockResolvedValue(respuesta(PERFIL))
+  supabase.functions.invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null })
 }

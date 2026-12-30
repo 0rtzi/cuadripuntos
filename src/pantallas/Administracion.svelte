@@ -1,0 +1,343 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte'
+  import CuadroPersona from '../componentes/CuadroPersona.svelte'
+  import Estado from '../componentes/Estado.svelte'
+  import { administrar, llamar } from '../lib/api'
+  import { seLee } from '../lib/color'
+  import { ErrorApp } from '../lib/errores'
+  import { cargarPerfil, sesion } from '../lib/sesion.svelte'
+  import type { Persona } from '../lib/tipos'
+
+  interface Fila extends Persona {
+    usuario: string
+    activa: boolean
+    admin: boolean
+    con_acceso: boolean
+  }
+
+  type Formulario = 'crear' | 'editar' | 'contrasena'
+
+  // Para proponer a quien se crea un color que nadie tenga: los ocho de la paleta y, si están cogidos, otros que
+  // también dejan leer la inicial.
+  const COLORES = [
+    '#ff5a38', '#2b48e0', '#ffc72e', '#1fae7c', '#ffb0cf', '#9fd4ff', '#d9d5e6', '#c9e265',
+    '#8a3ffc', '#00c2d1', '#8d5524', '#a9a6b8',
+  ]
+
+  let personas = $state<Fila[] | null>(null)
+  let cargando = $state(true)
+  let errorDeCarga = $state<string | null>(null)
+
+  /** El único formulario abierto; `id` es null al crear. */
+  let abierto = $state<{ tipo: Formulario; id: string | null } | null>(null)
+  let datos = $state({ usuario: '', nombre: '', inicial: '', color: '', contrasena: '' })
+  let enviando = $state(false)
+  /** El resultado de la última acción, junto a la fila en la que se hizo (null: arriba). */
+  let resultado = $state<{ id: string | null; texto: string; error: boolean } | null>(null)
+  let abridor: HTMLElement | null = null
+
+  const mensaje = (fallo: unknown) => (fallo instanceof ErrorApp ? fallo : new ErrorApp('DESCONOCIDO')).mensaje
+
+  async function cargar() {
+    cargando = personas === null
+    errorDeCarga = null
+    try {
+      const lista = await llamar<Fila[]>('admin_personas')
+      personas = lista.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    } catch (fallo) {
+      errorDeCarga = mensaje(fallo)
+    } finally {
+      cargando = false
+    }
+  }
+
+  onMount(() => void cargar())
+
+  function abrir(evento: Event, tipo: Formulario, persona?: Fila) {
+    // Mientras se envía, el formulario no cambia: la respuesta cerraría otro.
+    if (enviando) return
+    abridor = evento.currentTarget as HTMLElement
+    abierto = { tipo, id: persona?.id ?? null }
+    const libre = COLORES.find((color) => !personas?.some((p) => p.color === color))
+    datos = {
+      usuario: '',
+      nombre: persona?.nombre ?? '',
+      inicial: persona?.inicial ?? '',
+      color: persona?.color ?? libre ?? COLORES[0],
+      contrasena: '',
+    }
+    resultado = null
+  }
+
+  async function cerrar() {
+    abierto = null
+    resultado = null
+    await tick()
+    abridor?.focus()
+  }
+
+  /** Hace algo con una persona y, si sale bien, vuelve a pedir la lista. Si falla, el formulario sigue como estaba. */
+  async function hacer(id: string | null, accion: () => Promise<unknown>, hecho: string) {
+    if (enviando) return
+    enviando = true
+    resultado = null
+    try {
+      await accion()
+      if (abierto) await cerrar()
+      resultado = { id, texto: hecho, error: false }
+      await cargar()
+    } catch (fallo) {
+      resultado = { id, texto: mensaje(fallo), error: true }
+    } finally {
+      enviando = false
+    }
+  }
+
+  function enviar(evento: SubmitEvent, persona?: Fila) {
+    evento.preventDefault()
+    if (!abierto) return
+    const { tipo, id } = abierto
+    const { usuario, nombre, inicial, color, contrasena } = datos
+
+    if (tipo !== 'contrasena' && !seLee(color)) {
+      resultado = { id, texto: new ErrorApp('COLOR_ILEGIBLE').mensaje, error: true }
+    } else if (tipo === 'crear') {
+      void hacer(
+        id,
+        () => administrar({ tipo: 'crear', usuario, nombre, inicial, color, contrasena }),
+        `${nombre.trim()} ya puede entrar.`,
+      )
+    } else if (tipo === 'editar') {
+      void hacer(
+        id,
+        async () => {
+          await llamar('admin_editar_persona', { p_id: id, p_nombre: nombre, p_inicial: inicial, p_color: color })
+          // Mi cuadro de la esquina cambia con mis datos.
+          if (id === sesion.perfil?.id) await cargarPerfil()
+        },
+        'Cambios guardados.',
+      )
+    } else if (persona) {
+      void hacer(
+        id,
+        () => administrar({ tipo: persona.con_acceso ? 'contrasena' : 'dar_acceso', id: persona.id, contrasena }),
+        persona.con_acceso ? 'Contraseña cambiada.' : `${persona.nombre} ya puede entrar.`,
+      )
+    }
+  }
+
+  function bloquear(persona: Fila) {
+    if (enviando) return
+    abierto = null
+    void hacer(
+      persona.id,
+      () => administrar({ tipo: persona.activa ? 'bloquear' : 'desbloquear', id: persona.id }),
+      persona.activa ? `${persona.nombre} ya no puede entrar.` : `${persona.nombre} puede volver a entrar.`,
+    )
+  }
+
+  const enfocar = (elemento: HTMLElement) => elemento.focus()
+</script>
+
+{#snippet aviso(id: string | null)}
+  <!-- Siempre presente: así el lector de pantalla anuncia el cambio. -->
+  <div role="status">
+    {#if resultado?.id === id && !resultado.error}<p class="mensaje mensaje-hecho">{resultado.texto}</p>{/if}
+  </div>
+  <!-- Con un formulario abierto, el fallo sale dentro de él. -->
+  {#if resultado?.id === id && resultado.error && !(abierto && abierto.id === id)}
+    <p class="mensaje mensaje-error" role="alert">{resultado.texto}</p>
+  {/if}
+{/snippet}
+
+{#snippet ficha()}
+  <label for="nombre">Nombre</label>
+  <input id="nombre" required maxlength="30" autocomplete="off" bind:value={datos.nombre} />
+  <label for="inicial">Inicial</label>
+  <input id="inicial" required maxlength="1" autocomplete="off" bind:value={datos.inicial} />
+  <label for="color">Color</label>
+  <input id="color" type="color" bind:value={datos.color} />
+{/snippet}
+
+{#snippet pie(accion: string)}
+  {#if resultado?.error && resultado.id === abierto?.id}
+    <p class="mensaje mensaje-error" role="alert">{resultado.texto}</p>
+  {/if}
+  <div class="botones">
+    <button type="submit" class="boton boton-principal" aria-disabled={enviando}>
+      {enviando ? 'Enviando…' : accion}
+    </button>
+    <button type="button" class="boton" onclick={cerrar}>Cancelar</button>
+  </div>
+{/snippet}
+
+<div class="administracion">
+  <h1 class="titular">Administración</h1>
+
+  <Estado {cargando} error={errorDeCarga} reintentar={cargar} />
+
+  {#if personas}
+    <section>
+      <h2 class="titular">Personas</h2>
+
+      <button
+        type="button"
+        class={['boton', { 'boton-principal': !abierto }]}
+        aria-expanded={abierto?.tipo === 'crear'}
+        onclick={(e) => abrir(e, 'crear')}>Crear persona</button
+      >
+      {@render aviso(null)}
+
+      {#if abierto?.tipo === 'crear'}
+        <form class="formulario" aria-label="Crear persona" onsubmit={enviar}>
+          <label for="usuario">Usuario</label>
+          <input
+            id="usuario"
+            required
+            maxlength="20"
+            autocomplete="off"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            aria-describedby="usuario-nota"
+            bind:value={datos.usuario}
+            {@attach enfocar}
+          />
+          <p id="usuario-nota" class="nota">Con él se entra. Letras sin tildes, números o guiones.</p>
+          {@render ficha()}
+          <label for="clave">Contraseña</label>
+          <input id="clave" type="password" required maxlength="72" autocomplete="new-password" aria-describedby="clave-nota" bind:value={datos.contrasena} />
+          <p id="clave-nota" class="nota">Mínimo 8 caracteres.</p>
+          {@render pie('Crear')}
+        </form>
+      {/if}
+
+      <ul>
+        {#each personas as persona (persona.id)}
+          <li aria-label={persona.nombre}>
+            <div class="quien">
+              <CuadroPersona {persona} />
+              <p>
+                <strong>{persona.nombre}</strong><br />
+                {persona.usuario} ·
+                {!persona.activa ? 'Bloqueada' : persona.con_acceso ? 'Puede entrar' : 'Sin cuenta'}
+                {#if persona.admin}· Administra{/if}
+              </p>
+            </div>
+
+            <div class="botones">
+              <button type="button" class="boton" onclick={(e) => abrir(e, 'editar', persona)}>
+                Editar <span class="oculto">a {persona.nombre}</span>
+              </button>
+              <button type="button" class="boton" onclick={(e) => abrir(e, 'contrasena', persona)}>
+                {#if persona.con_acceso}
+                  Cambiar contraseña <span class="oculto">de {persona.nombre}</span>
+                {:else}
+                  Dar acceso <span class="oculto">a {persona.nombre}</span>
+                {/if}
+              </button>
+              {#if persona.id !== sesion.perfil?.id}
+                <button type="button" class="boton" aria-disabled={enviando} onclick={() => bloquear(persona)}>
+                  {persona.activa ? 'Bloquear' : 'Desbloquear'} <span class="oculto">a {persona.nombre}</span>
+                </button>
+              {/if}
+            </div>
+
+            {@render aviso(persona.id)}
+
+            {#if abierto?.id === persona.id && abierto.tipo === 'editar'}
+              <form class="formulario" aria-label="Editar a {persona.nombre}" onsubmit={enviar}>
+                <!-- El foco entra en el formulario al abrirlo. -->
+                <p class="nota" tabindex="-1" {@attach enfocar}>Editar a {persona.nombre}</p>
+                {@render ficha()}
+                {@render pie('Guardar')}
+              </form>
+            {:else if abierto?.id === persona.id}
+              <form class="formulario" aria-label="Contraseña de {persona.nombre}" onsubmit={(e) => enviar(e, persona)}>
+                <label for="clave">Contraseña nueva</label>
+                <input
+                  id="clave"
+                  type="password"
+                  required
+                  maxlength="72"
+                  autocomplete="new-password"
+                  aria-describedby="clave-nota"
+                  bind:value={datos.contrasena}
+                  {@attach enfocar}
+                />
+                <p id="clave-nota" class="nota">Mínimo 8 caracteres. Luego díselo a {persona.nombre}.</p>
+                {@render pie('Guardar')}
+              </form>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+</div>
+
+<style>
+  .administracion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    max-width: 40rem;
+    padding: 24px 16px 32px;
+  }
+
+  .administracion > :global(.estado) {
+    padding: 0;
+  }
+
+  h1 {
+    font-size: min(1.375rem, 8vw);
+    overflow-wrap: anywhere;
+  }
+
+  h2 {
+    font-size: min(1.125rem, 7vw);
+  }
+
+  section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 16px;
+  }
+
+  ul {
+    justify-self: stretch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 24px 0;
+    border-top: 2px solid var(--tinta);
+  }
+
+  form {
+    justify-self: stretch;
+  }
+
+  .quien {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .quien p {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Los avisos vacíos no dejan hueco. */
+  [role='status']:empty {
+    display: none;
+  }
+</style>

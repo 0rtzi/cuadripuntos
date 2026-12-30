@@ -11,6 +11,10 @@ const contraste = (a: string, b: string) => {
   return (claro + 0.05) / (oscuro + 0.05)
 }
 
+/** Si la inicial de una persona llega al contraste mínimo de texto sobre ese color. */
+export const seLee = (fondo: string): boolean =>
+  Math.max(contraste(fondo, '#17161f'), contraste(fondo, '#ffffff')) >= 4.5
+
 /** Tinta o blanco, lo que mejor se lea sobre el color de una persona (#rrggbb). */
 export const colorDeTexto = (fondo: string): 'var(--tinta)' | 'var(--blanco)' =>
   contraste(fondo, '#17161f') >= contraste(fondo, '#ffffff') ? 'var(--tinta)' : 'var(--blanco)'

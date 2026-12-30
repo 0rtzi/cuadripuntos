@@ -3,7 +3,9 @@ import { render, screen } from '@testing-library/svelte'
 import { afterAll, expect, test, vi } from 'vitest'
 import App from '../../src/App.svelte'
 
-vi.hoisted(() => {
+const red = vi.hoisted(() => {
+  let contestar!: () => void
+  const montada = new Promise<void>((resolver) => (contestar = resolver))
   vi.stubEnv('VITE_SUPABASE_URL', 'http://auth.prueba')
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'clave-publicable')
   localStorage.setItem(
@@ -17,14 +19,15 @@ vi.hoisted(() => {
       user: { id: '1' },
     }),
   )
-  // Tarda, como la red: si contestara al instante lo haría antes de que la web llegase a montarse.
+  // Contesta cuando la web ya está montada: en el navegador la red nunca llega antes.
   vi.stubGlobal('fetch', async () => {
-    await new Promise((seguir) => setTimeout(seguir, 50))
+    await montada
     return new Response(JSON.stringify({ code: 400, error_code: 'user_banned', msg: 'User is banned' }), {
       status: 400,
       headers: { 'content-type': 'application/json' },
     })
   })
+  return { contestar }
 })
 
 afterAll(() => {
@@ -35,6 +38,7 @@ afterAll(() => {
 
 test('Entrar explica por qué se ha cerrado la sesión guardada', async () => {
   render(App)
+  red.contestar()
   expect(await screen.findByText('Tu sesión se ha cerrado. Vuelve a entrar.')).toBeInTheDocument()
   expect(screen.getByLabelText('Usuario')).toBeInTheDocument()
 })

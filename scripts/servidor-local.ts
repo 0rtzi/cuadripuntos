@@ -2,6 +2,7 @@
 // firmar y únicamente lo que usa supabase-js aquí. Arranca con las migraciones reales: `npm run servidor`.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { DOMINIO_INTERNO } from '../src/lib/correo.ts'
+import { manejar, type Accion, type Deps } from '../supabase/functions/admin-usuarios/logica.ts'
 import { crearBd } from '../tests/bd/bd.ts'
 
 const PUERTO = 54321
@@ -13,8 +14,13 @@ const bd = await crearBd()
 const ahora = process.env.CUADRIPUNTOS_AHORA
 if (ahora) await bd.fijarAhora(ahora)
 
+// Las cuentas de Auth: auth.users lleva su correo; lo demás, en memoria. Todo va por identificador de cuenta.
+await bd.sql(`update auth.users u set email = p.usuario || $1 from privado.persona p where p.auth_id = u.id`, [
+  `@${DOMINIO_INTERNO}`,
+])
 const contrasenas = new Map<string, string>()
-const accesos = new Map<string, { usuario: string; caduca: number }>()
+const vetadas = new Set<string>()
+const accesos = new Map<string, { cuenta: string; caduca: number }>()
 const renovaciones = new Map<string, string>()
 
 class Fallo extends Error {
@@ -30,49 +36,56 @@ class Fallo extends Error {
 const falloAuth = (estado: number, codigo: string, texto: string) =>
   new Fallo(estado, { code: estado, error_code: codigo, msg: texto })
 
-function existe(usuario: string): boolean {
-  try {
-    bd.id(usuario)
-    return true
-  } catch {
-    return false
+async function cuentaDe(correo: string): Promise<string | undefined> {
+  const [fila] = await bd.sql<{ id: string }>('select id from auth.users where email = $1', [correo])
+  return fila?.id
+}
+
+async function datosDe(cuenta: string) {
+  const [fila] = await bd.sql<{ email: string }>('select email from auth.users where id = $1', [cuenta])
+  if (!fila) throw falloAuth(403, 'user_not_found', 'User not found')
+  return {
+    id: cuenta,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: fila.email,
+    app_metadata: {},
+    user_metadata: {},
+    created_at: '2027-01-01T00:00:00Z',
   }
 }
 
-const datosDe = (usuario: string) => ({
-  id: bd.id(usuario),
-  aud: 'authenticated',
-  role: 'authenticated',
-  email: `${usuario}@${DOMINIO_INTERNO}`,
-  app_metadata: {},
-  user_metadata: {},
-  created_at: '2027-01-01T00:00:00Z',
-})
-
-function abrirSesion(usuario: string) {
+async function abrirSesion(cuenta: string) {
+  if (vetadas.has(cuenta)) throw falloAuth(400, 'user_banned', 'User is banned')
+  const user = await datosDe(cuenta)
   const caduca = Math.floor(Date.now() / 1000) + SEGUNDOS
   const parte = (datos: object) => Buffer.from(JSON.stringify(datos)).toString('base64url')
   const acceso = [
     parte({ alg: 'HS256', typ: 'JWT' }),
-    parte({ sub: bd.id(usuario), role: 'authenticated', exp: caduca, jti: crypto.randomUUID() }),
+    parte({ sub: cuenta, role: 'authenticated', exp: caduca, jti: crypto.randomUUID() }),
     'sin-firma',
   ].join('.')
   const renovacion = crypto.randomUUID()
-  accesos.set(acceso, { usuario, caduca })
-  renovaciones.set(renovacion, usuario)
+  accesos.set(acceso, { cuenta, caduca })
+  renovaciones.set(renovacion, cuenta)
   return {
     access_token: acceso,
     token_type: 'bearer',
     expires_in: SEGUNDOS,
     expires_at: caduca,
     refresh_token: renovacion,
-    user: datosDe(usuario),
+    user,
   }
+}
+
+function cerrarSesiones(cuenta: string) {
+  for (const [token, sesion] of accesos) if (sesion.cuenta === cuenta) accesos.delete(token)
+  for (const [token, dueno] of renovaciones) if (dueno === cuenta) renovaciones.delete(token)
 }
 
 const portador = (peticion: IncomingMessage) => peticion.headers.authorization?.replace(/^Bearer /, '') ?? ''
 
-/** Quién firma la petición: una persona, o nadie si solo trae la clave publicable. */
+/** La cuenta que firma la petición, o ninguna si solo trae la clave publicable. */
 function quien(peticion: IncomingMessage): string | null {
   const token = portador(peticion)
   if (!token.includes('.')) return null
@@ -80,28 +93,62 @@ function quien(peticion: IncomingMessage): string | null {
   if (!sesion || sesion.caduca < Date.now() / 1000) {
     throw new Fallo(401, { code: 'PGRST301', message: 'JWT expired', details: null, hint: null })
   }
-  return sesion.usuario
+  return sesion.cuenta
 }
 
 function quienObligado(peticion: IncomingMessage): string {
-  const usuario = quien(peticion)
-  if (!usuario) throw falloAuth(401, 'no_authorization', 'Falta la sesión')
-  return usuario
+  const cuenta = quien(peticion)
+  if (!cuenta) throw falloAuth(401, 'no_authorization', 'Falta la sesión')
+  return cuenta
 }
 
 async function llamarFuncion(peticion: IncomingMessage, funcion: string, args: Record<string, unknown>) {
-  const usuario = quien(peticion)
+  const cuenta = quien(peticion)
   // Los nombres acaban dentro del SQL: solo identificadores.
   if (![funcion, ...Object.keys(args)].every((nombre) => /^[a-z_][a-z0-9_]*$/.test(nombre))) {
     throw new Fallo(404, { code: 'PGRST202', message: 'Función desconocida', details: null, hint: null })
   }
   try {
-    return await bd.como(usuario).rpc(funcion, args)
+    return await bd.cuenta(cuenta).rpc(funcion, args)
   } catch (error) {
     const { code, message, detail, hint } = error as { code?: string; message: string; detail?: string; hint?: string }
-    const estado = code === '42501' ? (usuario ? 403 : 401) : code === '42883' ? 404 : 400
+    const estado = code === '42501' ? (cuenta ? 403 : 401) : code === '42883' ? 404 : 400
     throw new Fallo(estado, { code, message, details: detail ?? null, hint: hint ?? null })
   }
+}
+
+// Lo que index.ts hace con supabaseAdmin, hecho aquí sobre las cuentas inventadas. Las decisiones son las de verdad.
+async function administrar(cuenta: string, accion: Accion) {
+  const sesion = bd.cuenta(cuenta)
+  const servicio = bd.servicio()
+  const deps: Deps = {
+    quienLlama: () => sesion.rpc('mi_perfil'),
+    personas: () => sesion.rpc('admin_personas'),
+    crearCuenta: async (correo, contrasena) => {
+      if (await cuentaDe(correo)) throw new Error('USUARIO_OCUPADO')
+      const id = crypto.randomUUID()
+      await bd.sql('insert into auth.users(id, email) values ($1, $2)', [id, correo])
+      contrasenas.set(id, contrasena)
+      return id
+    },
+    borrarCuenta: async (id) => {
+      await bd.sql('delete from auth.users where id = $1', [id])
+      cerrarSesiones(id)
+    },
+    cambiarContrasena: async (id, contrasena) => void contrasenas.set(id, contrasena),
+    bloquearCuenta: async (id, vetar) => void (vetar ? vetadas.add(id) : vetadas.delete(id)),
+    crearPersona: (authId, { usuario, nombre, inicial, color }) =>
+      servicio.rpc('srv_crear_persona', {
+        p_auth_id: authId,
+        p_usuario: usuario,
+        p_nombre: nombre,
+        p_inicial: inicial,
+        p_color: color,
+      }),
+    vincular: (id, authId) => servicio.rpc('srv_vincular', { p_id: id, p_auth_id: authId }),
+    activar: (id, activa) => servicio.rpc('srv_activar', { p_id: id, p_activa: activa }),
+  }
+  return manejar(accion, deps)
 }
 
 // Devuelve el cuerpo de la respuesta; `undefined` es «sin contenido».
@@ -110,36 +157,44 @@ async function atender(peticion: IncomingMessage, url: URL, cuerpo: Record<strin
 
   if (ruta === 'POST /auth/v1/token') {
     if (url.searchParams.get('grant_type') === 'refresh_token') {
-      const usuario = renovaciones.get(String(cuerpo.refresh_token))
-      if (!usuario) throw falloAuth(400, 'refresh_token_not_found', 'Invalid Refresh Token')
+      const cuenta = renovaciones.get(String(cuerpo.refresh_token))
+      if (!cuenta) throw falloAuth(400, 'refresh_token_not_found', 'Invalid Refresh Token')
+      const sesion = await abrirSesion(cuenta)
       renovaciones.delete(String(cuerpo.refresh_token))
-      return abrirSesion(usuario)
+      return sesion
     }
-    const [usuario, dominio] = String(cuerpo.email).split('@')
-    const contrasena = contrasenas.get(usuario) ?? CONTRASENA_LOCAL
-    if (dominio !== DOMINIO_INTERNO || !existe(usuario) || cuerpo.password !== contrasena) {
+    const cuenta = await cuentaDe(String(cuerpo.email))
+    if (!cuenta || cuerpo.password !== (contrasenas.get(cuenta) ?? CONTRASENA_LOCAL)) {
       throw falloAuth(400, 'invalid_credentials', 'Invalid login credentials')
     }
-    return abrirSesion(usuario)
+    return abrirSesion(cuenta)
   }
 
   if (ruta === 'GET /auth/v1/user') return datosDe(quienObligado(peticion))
 
   if (ruta === 'PUT /auth/v1/user') {
-    const usuario = quienObligado(peticion)
-    if (typeof cuerpo.password === 'string') contrasenas.set(usuario, cuerpo.password)
-    return datosDe(usuario)
+    const cuenta = quienObligado(peticion)
+    if (typeof cuerpo.password === 'string') {
+      if (cuerpo.password === (contrasenas.get(cuenta) ?? CONTRASENA_LOCAL)) {
+        throw falloAuth(422, 'same_password', 'New password should be different from the old password.')
+      }
+      contrasenas.set(cuenta, cuerpo.password)
+    }
+    return datosDe(cuenta)
   }
 
   if (ruta === 'POST /auth/v1/logout') {
-    const usuario = quienObligado(peticion)
+    const cuenta = quienObligado(peticion)
     // «local» cierra solo esta sesión; el resto de alcances, todas las de la persona.
     if (url.searchParams.get('scope') === 'local') accesos.delete(portador(peticion))
-    else {
-      for (const [token, sesion] of accesos) if (sesion.usuario === usuario) accesos.delete(token)
-      for (const [token, persona] of renovaciones) if (persona === usuario) renovaciones.delete(token)
-    }
+    else cerrarSesiones(cuenta)
     return undefined
+  }
+
+  if (ruta === 'POST /functions/v1/admin-usuarios') {
+    const respuesta = await administrar(quienObligado(peticion), cuerpo as Accion)
+    if (respuesta.estado !== 200) throw new Fallo(respuesta.estado, respuesta.cuerpo)
+    return respuesta.cuerpo
   }
 
   const funcion = /^POST \/rest\/v1\/rpc\/([^/]+)$/.exec(ruta)?.[1]

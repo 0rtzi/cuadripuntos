@@ -29,13 +29,19 @@ const PERSONAS = [
   ['maite', 'Maite', 'M', '#c9e265'],
 ]
 
+interface Llamadas {
+  rpc<T>(funcion: string, args?: Record<string, unknown>): Promise<T>
+  sql<T>(texto: string): Promise<T[]>
+}
+
 export interface Bd {
   sql<T>(texto: string, params?: unknown[]): Promise<T[]>
   fijarAhora(iso: string): Promise<void>
-  como(usuario: string | null): {
-    rpc<T>(funcion: string, args?: Record<string, unknown>): Promise<T>
-    sql<T>(texto: string): Promise<T[]>
-  }
+  como(usuario: string | null): Llamadas
+  /** Como como(), pero con el identificador de la cuenta: para las que se crean después. */
+  cuenta(authId: string | null): Llamadas
+  /** Como la Edge Function: rol service_role y sin persona. */
+  servicio(): Llamadas
   id(usuario: string): string
 }
 
@@ -65,14 +71,34 @@ export async function crearBd(): Promise<Bd> {
   }
 
   // Como llega una petición a Supabase: con su rol y, si hay sesión, su identificador.
-  function conSesion<T>(usuario: string | null, hacer: (tx: Transaction) => Promise<T>): Promise<T> {
-    const sub = usuario === null ? '' : persona(usuario).authId
-    return pg.transaction(async (tx) => {
-      await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [sub])
-      await tx.exec(`set local role ${usuario === null ? 'anon' : 'authenticated'}`)
-      return hacer(tx)
-    })
+  function llamadas(rol: 'anon' | 'authenticated' | 'service_role', sub: string): Llamadas {
+    function conSesion<T>(hacer: (tx: Transaction) => Promise<T>): Promise<T> {
+      return pg.transaction(async (tx) => {
+        await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [sub])
+        await tx.exec(`set local role ${rol}`)
+        return hacer(tx)
+      })
+    }
+    return {
+      rpc<T>(funcion: string, args: Record<string, unknown> = {}) {
+        const nombres = Object.keys(args)
+        const lista = nombres.map((nombre, i) => `${nombre} => $${i + 1}`).join(', ')
+        return conSesion(async (tx) => {
+          const { rows } = await tx.query<{ resultado: T }>(
+            `select public.${funcion}(${lista}) as resultado`,
+            Object.values(args),
+          )
+          return rows[0].resultado
+        })
+      },
+      sql<T>(texto: string) {
+        return conSesion(async (tx) => (await tx.query<T>(texto)).rows)
+      },
+    }
   }
+
+  const cuenta = (authId: string | null) =>
+    authId === null ? llamadas('anon', '') : llamadas('authenticated', authId)
 
   return {
     async sql<T>(texto: string, params?: unknown[]) {
@@ -83,22 +109,9 @@ export async function crearBd(): Promise<Bd> {
       await pg.exec(`create or replace function privado.ahora() returns timestamptz
         language sql stable set search_path = '' as $$ select '${instante}'::timestamptz $$`)
     },
-    como: (usuario) => ({
-      rpc<T>(funcion: string, args: Record<string, unknown> = {}) {
-        const nombres = Object.keys(args)
-        const lista = nombres.map((nombre, i) => `${nombre} => $${i + 1}`).join(', ')
-        return conSesion(usuario, async (tx) => {
-          const { rows } = await tx.query<{ resultado: T }>(
-            `select public.${funcion}(${lista}) as resultado`,
-            Object.values(args),
-          )
-          return rows[0].resultado
-        })
-      },
-      sql<T>(texto: string) {
-        return conSesion(usuario, async (tx) => (await tx.query<T>(texto)).rows)
-      },
-    }),
+    como: (usuario) => cuenta(usuario === null ? null : persona(usuario).authId),
+    cuenta,
+    servicio: () => llamadas('service_role', ''),
     id: (usuario) => persona(usuario).id,
   }
 }

@@ -1,4 +1,5 @@
-import { isAuthRetryableFetchError } from '@supabase/supabase-js'
+import { FunctionsFetchError, FunctionsHttpError, isAuthRetryableFetchError } from '@supabase/supabase-js'
+import type { Accion } from '../../supabase/functions/admin-usuarios/logica'
 import { ErrorApp } from './errores'
 import { supabase } from './supabase'
 
@@ -43,4 +44,22 @@ export async function llamar<T>(funcion: string, args?: object): Promise<T> {
   }
   // Las funciones de la base de datos lanzan su código como mensaje.
   throw new ErrorApp(error.message, error.details || undefined)
+}
+
+/** Lo que necesita la clave secreta lo hace la Edge Function admin-usuarios. */
+export async function administrar(accion: Accion): Promise<void> {
+  const enviadaEn = generacion
+  await leerSesion()
+  const { error } = await supabase.functions.invoke('admin-usuarios', { body: accion })
+  if (!error) return
+  if (error instanceof FunctionsFetchError) throw new ErrorApp('SIN_CONEXION')
+  if (!(error instanceof FunctionsHttpError)) throw new ErrorApp('DESCONOCIDO')
+
+  const respuesta = error.context as Response
+  const cuerpo = (await respuesta.json().catch(() => null)) as { error?: string } | null
+  if (respuesta.status === 401 || cuerpo?.error === 'SIN_ACCESO') {
+    if (enviadaEn === generacion) perderAcceso()
+    throw new ErrorApp('SIN_ACCESO')
+  }
+  throw new ErrorApp(cuerpo?.error ?? 'DESCONOCIDO')
 }

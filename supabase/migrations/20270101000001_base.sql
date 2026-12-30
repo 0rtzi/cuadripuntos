@@ -13,9 +13,9 @@ create table privado.persona (
   id uuid primary key default gen_random_uuid(),
   auth_id uuid unique references auth.users on delete set null,
   usuario text not null unique check (usuario ~ '^[a-z0-9_-]{2,20}$'),
-  nombre text not null,
-  inicial text not null,
-  color text not null unique,
+  nombre text not null check (nombre = btrim(nombre) and char_length(nombre) between 1 and 30),
+  inicial text not null check (char_length(inicial) = 1 and inicial <> ' '),
+  color text not null unique check (color ~ '^#[0-9a-f]{6}$'),
   activa boolean not null default true,
   admin boolean not null default false
 );
@@ -65,6 +65,40 @@ begin
   if not (select admin from privado.persona where id = yo) then
     raise exception using message = 'SOLO_ADMIN';
   end if;
+end $$;
+
+-- Escribir personas: recorta y normaliza, y traduce los fallos de las restricciones a códigos.
+
+create function privado.guardar_persona(
+  p_id uuid, p_auth_id uuid, p_usuario text, p_nombre text, p_inicial text, p_color text
+) returns uuid
+language plpgsql set search_path = ''
+as $$
+declare
+  persona_id uuid := p_id;
+  v_nombre text := btrim(p_nombre);
+  v_inicial text := upper(btrim(p_inicial));
+  v_color text := lower(btrim(p_color));
+  restriccion text;
+begin
+  if p_id is null then
+    insert into privado.persona(auth_id, usuario, nombre, inicial, color)
+    values (p_auth_id, p_usuario, v_nombre, v_inicial, v_color)
+    returning id into persona_id;
+  else
+    update privado.persona set nombre = v_nombre, inicial = v_inicial, color = v_color where id = p_id;
+    if not found then
+      raise exception using message = 'NO_EXISTE';
+    end if;
+  end if;
+  return persona_id;
+exception
+  when check_violation or not_null_violation then
+    raise exception using message = 'DATOS_NO_VALIDOS';
+  when unique_violation then
+    get stacked diagnostics restriccion = constraint_name;
+    raise exception using message =
+      case restriccion when 'persona_color_key' then 'COLOR_OCUPADO' else 'USUARIO_OCUPADO' end;
 end $$;
 
 -- Funciones expuestas.
@@ -125,8 +159,77 @@ begin
   );
 end $$;
 
+-- Administrar personas.
+
+create function public.admin_personas() returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  perform privado.exigir_admin();
+  return (
+    select jsonb_agg(jsonb_build_object('id', id, 'usuario', usuario, 'nombre', nombre, 'inicial', inicial,
+      'color', color, 'activa', activa, 'admin', admin, 'con_acceso', auth_id is not null) order by nombre)
+    from privado.persona
+  );
+end $$;
+
+create function public.admin_editar_persona(p_id uuid, p_nombre text, p_inicial text, p_color text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform privado.exigir_admin();
+  if p_id is null then
+    raise exception using message = 'NO_EXISTE';
+  end if;
+  perform privado.guardar_persona(p_id, null, null, p_nombre, p_inicial, p_color);
+end $$;
+
+-- Solo para la Edge Function admin-usuarios, que antes comprueba que quien llama administra. Con service_role no hay
+-- persona que llame, así que no empiezan por privado.yo().
+
+create function public.srv_crear_persona(p_auth_id uuid, p_usuario text, p_nombre text, p_inicial text, p_color text)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  return privado.guardar_persona(null, p_auth_id, p_usuario, p_nombre, p_inicial, p_color);
+end $$;
+
+create function public.srv_vincular(p_id uuid, p_auth_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  update privado.persona set auth_id = p_auth_id where id = p_id and auth_id is null;
+  if not found then
+    raise exception using message =
+      case when exists (select from privado.persona where id = p_id) then 'YA_TIENE_ACCESO' else 'NO_EXISTE' end;
+  end if;
+end $$;
+
+-- Devuelve la cuenta de la persona (null si no tiene) para vetarla o cambiarle la contraseña en Auth.
+create function public.srv_activar(p_id uuid, p_activa boolean) returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  cuenta uuid;
+begin
+  update privado.persona set activa = p_activa where id = p_id returning auth_id into cuenta;
+  if not found then
+    raise exception using message = 'NO_EXISTE';
+  end if;
+  return cuenta;
+end $$;
+
 grant execute on function
+  public.admin_personas(),
+  public.admin_editar_persona(uuid, text, text, text),
   public.mi_perfil(),
   public.personas_activas(),
   public.estado_temporada()
 to authenticated;
+
+grant execute on function
+  public.srv_crear_persona(uuid, text, text, text, text),
+  public.srv_vincular(uuid, uuid),
+  public.srv_activar(uuid, boolean)
+to service_role;
