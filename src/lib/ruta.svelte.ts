@@ -1,0 +1,31 @@
+// Rutas tras la almohadilla, que funcionan en GitHub Pages sin servidor.
+export const RUTAS = {
+  '#/': 'Inicio',
+  '#/registrar': 'Registrar',
+  '#/mis-registros': 'Lo que has apuntado',
+  '#/actividades': 'Actividades',
+  '#/proponer': 'Proponer actividad',
+  '#/temporadas': 'Temporadas',
+  '#/cuenta': 'Tu cuenta',
+  '#/administracion': 'Administración',
+} as const
+
+export type Ruta = keyof typeof RUTAS
+
+// Lo que va tras «?» son datos para la pantalla, no otra pantalla.
+function leer(): Ruta {
+  const camino = location.hash.split('?')[0]
+  return Object.hasOwn(RUTAS, camino) ? (camino as Ruta) : '#/'
+}
+
+export const ruta = $state({ actual: leer() })
+
+addEventListener('hashchange', () => {
+  ruta.actual = leer()
+})
+
+export function ir(destino: string): void {
+  location.hash = destino
+  // El evento «hashchange» llega más tarde; la pantalla cambia ya.
+  ruta.actual = leer()
+}

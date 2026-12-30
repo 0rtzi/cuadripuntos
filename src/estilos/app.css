@@ -30,6 +30,8 @@
   --cielo: #9fd4ff;
   --lila: #d9d5e6;
   --lima: #c9e265;
+  /* Color del anillo de foco. Los bloques oscuros lo cambian. */
+  --foco: var(--tinta);
   color-scheme: light;
 }
 
@@ -97,9 +99,24 @@ textarea {
   color: var(--blanco);
 }
 
+/* Bloques de fondo tinta o azul: dentro, el anillo de foco es blanco. */
+.oscuro {
+  --foco: var(--blanco);
+}
+
 :focus-visible {
-  outline: 3px solid var(--tinta);
+  outline: 3px solid var(--foco);
   outline-offset: 2px;
+}
+
+/* Solo para lectores de pantalla. */
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

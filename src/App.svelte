@@ -1,14 +1,63 @@
-<header class="cabecera">
-  <h1 class="titular marca">Cuadripuntos</h1>
-</header>
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import Estado from './componentes/Estado.svelte'
+  import Marco from './componentes/Marco.svelte'
+  import { RUTAS, ruta } from './lib/ruta.svelte'
+  import { iniciar, sesion, vigilar } from './lib/sesion.svelte'
+  import { configurado } from './lib/supabase'
+  import Entrar from './pantallas/Entrar.svelte'
+
+  onMount(() => {
+    if (!configurado) return
+    const dejarDeVigilar = vigilar()
+    void iniciar()
+    return dejarDeVigilar
+  })
+</script>
+
+{#if !configurado}
+  <main class="previo">
+    <h1 class="titular">Cuadripuntos</h1>
+    <p role="alert">
+      Falta configurar la conexión con Supabase. Rellena VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY en
+      .env.local (ver README) y vuelve a arrancar la web.
+    </p>
+  </main>
+{:else if sesion.cargando || sesion.error}
+  <main class="previo">
+    <h1 class="titular">Cuadripuntos</h1>
+    <Estado cargando={sesion.cargando} error={sesion.error} reintentar={iniciar} />
+  </main>
+{:else if !sesion.perfil}
+  <Entrar />
+{:else}
+  <!-- La tarea 9 pondrá el número real de pendientes. -->
+  <Marco pendientes={0}>
+    <div class="provisional">
+      <h1 class="titular">{RUTAS[ruta.actual]}</h1>
+      <p>Próximamente</p>
+    </div>
+  </Marco>
+{/if}
 
 <style>
-  .cabecera {
+  .previo {
     padding: 16px;
-    border-bottom: 2px solid var(--tinta);
+    overflow-wrap: anywhere;
   }
 
-  .marca {
-    font-size: 1.125rem;
+  /* Con el texto al 200 % no parte las palabras largas en 320 px. */
+  h1 {
+    font-size: min(1.375rem, 8vw);
+  }
+
+  .previo :global(.estado) {
+    padding-inline: 0;
+  }
+
+  .provisional {
+    display: grid;
+    gap: 16px;
+    padding: 32px 16px;
   }
 </style>
