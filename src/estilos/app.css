@@ -104,6 +104,15 @@ textarea {
   color: var(--blanco);
 }
 
+/* Mientras se envía no hacen caso. Se nota también en la línea, no solo en el color; el tamaño no cambia. */
+.boton[aria-disabled='true'] {
+  border-style: dashed;
+  border-color: #55535f;
+  background: #eeedf2;
+  color: #55535f;
+  cursor: default;
+}
+
 /* Bloques de fondo tinta o azul: dentro, el anillo de foco es blanco. */
 .oscuro {
   --foco: var(--blanco);

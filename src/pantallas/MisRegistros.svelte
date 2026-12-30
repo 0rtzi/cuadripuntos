@@ -15,7 +15,7 @@
   import { crearPausa } from '../lib/pausa'
   import { ruta } from '../lib/ruta.svelte'
   import { sesion } from '../lib/sesion.svelte'
-  import { conMayuscula } from '../lib/textos'
+  import { conMayuscula, enumerar } from '../lib/textos'
   import type { Participante, Persona, Registro, Temporada } from '../lib/tipos'
 
   interface Datos extends Temporada {
@@ -41,15 +41,19 @@
   let fallos = $state<Record<string, string>>({})
   /** Por dónde va cada borrado. Solo «hecho» significa que ya no existe. */
   let borrados = $state<Record<string, 'esperando' | 'enviando' | 'hecho'>>({})
-  const relojes = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Los borrados en espera. La pausa es solo de su «Deshacer», para el segundo toque de su propio «Borrar». */
+  const relojes = new Map<string, { reloj: ReturnType<typeof setTimeout>; dobleToque: ReturnType<typeof crearPausa> }>()
   /** El registro al que se está añadiendo gente. */
   let ampliando = $state<string | null>(null)
   let nuevas = $state<string[]>([])
   /** El registro cuya respuesta o ampliación está en camino. */
   let enviando = $state<string | null>(null)
+  /** Lo que se guardó pero no se ha podido volver a leer, así que no se sabe si puntúa. */
+  let guardados = $state<Record<string, string>>({})
   let montada = true
   let peticiones = 0
   let ultimaCarga: Promise<Datos | null>
+  /** Para lo que cambia datos, cada vez que las tarjetas se mueven. «Deshacer» no la mira: hay que llegar a tiempo. */
   const pausa = crearPausa()
 
   const comoError = (fallo: unknown) => (fallo instanceof ErrorApp ? fallo : new ErrorApp('DESCONOCIDO'))
@@ -70,6 +74,8 @@
   async function pedir(esta: number): Promise<Datos | null> {
     cargando = datos === null
     errorDeCarga = null
+    // Al empezar puede quitarse un error de arriba; al acabar cambian las tarjetas o aparece otro.
+    pausa.empezar()
     try {
       const [temporada, personas] = await Promise.all([
         llamar<Temporada>('estado_temporada'),
@@ -86,15 +92,17 @@
           .filter((p) => p.id !== sesion.perfil?.id)
           .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
       }
-      // Las tarjetas pueden haberse movido.
-      pausa.empezar()
+      guardados = {}
       return datos
     } catch (fallo) {
       if (esta !== peticiones) return ultimaCarga
       errorDeCarga = comoError(fallo).mensaje
       return null
     } finally {
-      if (esta === peticiones) cargando = false
+      if (esta === peticiones) {
+        cargando = false
+        pausa.empezar()
+      }
     }
   }
 
@@ -138,13 +146,16 @@
     else alVolver.fallos[id] = texto
   }
 
-  /** El botón pulsado desaparece: el foco pasa a lo que lo sustituye, salvo que ya esté en otra parte. */
-  async function enfocar(id: string, selector: string) {
+  /**
+   * El botón pulsado desaparece: el foco pasa a lo que lo sustituye, salvo que ya esté en otra parte. Si no ocurre al
+   * tocar, sino al acabar una espera, va con «preventScroll»: la página puede estar ya en otro sitio.
+   */
+  async function enfocar(id: string, selector: string, opciones?: FocusOptions) {
     await tick()
     const tarjeta = document.getElementById(`registro-${id}`)
     const activo = document.activeElement
     if (!tarjeta || (activo && activo !== document.body && !tarjeta.contains(activo))) return
-    tarjeta.querySelector<HTMLElement>(selector)?.focus()
+    tarjeta.querySelector<HTMLElement>(selector)?.focus(opciones)
   }
 
   /** Cuenta qué ha pasado en la tarjeta o, si ya no está, arriba. */
@@ -154,7 +165,19 @@
     const nuevos = DESFASE.has(codigo) && montada ? await cargar() : null
     if (nuevos && !nuevos.registros.some((n) => n.id === r.id)) {
       await avisar(`${r.nombre}, ${fechaLarga(r.fecha)}. ${texto}`, true)
-    } else fallar(r.id, texto)
+    } else {
+      fallar(r.id, texto)
+      pausa.empezar()
+    }
+  }
+
+  /** Ya está guardado. Si no se puede volver a leer, la tarjeta lo dice y cambia solo lo que se sabe seguro. */
+  async function recargarTrasGuardar(r: Registro, texto: string, cambio: (actual: Registro) => void) {
+    if (await cargar()) return
+    const actual = datos?.registros.find((a) => a.id === r.id)
+    if (!actual) return
+    cambio(actual)
+    guardados[r.id] = texto
   }
 
   // Responder.
@@ -166,13 +189,15 @@
     try {
       // La actividad y la fecha son las que se están viendo: si ya son otras, el servidor lo rechaza.
       await llamar('responder', { p_registro: r.id, p_estuve: estuve, p_actividad: r.actividad, p_fecha: r.fecha })
-      await cargar()
+      await recargarTrasGuardar(r, estuve ? 'estuviste' : 'no estuviste', (actual) => {
+        actual.mi_estado = estuve ? 'confirmada' : 'no_estuvo'
+      })
     } catch (fallo) {
       await explicar(r, fallo)
     } finally {
       enviando = null
     }
-    await enfocar(r.id, '[data-accion=responder]')
+    await enfocar(r.id, '[data-accion=responder]', { preventScroll: true })
   }
 
   // Añadir gente.
@@ -199,20 +224,22 @@
   async function anadir(evento: SubmitEvent, r: Registro) {
     evento.preventDefault()
     if (enviando || pausa.activa()) return
-    const con = nuevas.filter((id) => quienesFaltan(r).some((p) => p.id === id))
+    const con = quienesFaltan(r).filter((p) => nuevas.includes(p.id))
     if (con.length === 0) return fallar(r.id, 'Elige a alguien.')
     enviando = r.id
     delete fallos[r.id]
     try {
-      await llamar('anadir_personas', { p_registro: r.id, p_con: con })
+      await llamar('anadir_personas', { p_registro: r.id, p_con: con.map((p) => p.id) })
       ampliando = null
-      await cargar()
+      await recargarTrasGuardar(r, `has añadido a ${enumerar(con.map((p) => p.nombre))}`, (actual) => {
+        actual.personas.push(...con.map(({ id, nombre }) => ({ id, nombre, estado: 'sin_responder' as const })))
+      })
     } catch (fallo) {
       await explicar(r, fallo)
     } finally {
       enviando = null
     }
-    await enfocar(r.id, '[data-accion=responder]')
+    await enfocar(r.id, '[data-accion=responder]', { preventScroll: true })
   }
 
   // Borrar: no se envía nada hasta que pasan los 6 segundos con la lista a la vista. Si se sale antes, no se borra.
@@ -220,23 +247,32 @@
   async function borrar(r: Registro) {
     if (enviando || pausa.activa()) return
     delete fallos[r.id]
-    borrados[r.id] = 'esperando'
-    relojes.set(r.id, setTimeout(() => void enviarBorrado(r), ESPERA))
-    pausa.empezar()
+    const dobleToque = crearPausa()
+    dobleToque.empezar()
+    relojes.set(r.id, { reloj: setTimeout(() => void enviarBorrado(r), ESPERA), dobleToque })
+    pasarA(r.id, 'esperando')
     await enfocar(r.id, 'button')
   }
 
   async function noBorrar(r: Registro) {
-    if (pausa.activa()) return
+    const espera = relojes.get(r.id)
+    // Sin espera ya se está enviando: decir que se ha deshecho sería mentira.
+    if (!espera || espera.dobleToque.activa()) return
     pararReloj(r.id)
-    pausa.empezar()
     await enfocar(r.id, '[data-accion=borrar]')
   }
 
+  /** Cambia la fase de un borrado, y con ella la altura de su tarjeta. Sin fase, vuelve a estar como siempre. */
+  function pasarA(id: string, fase?: 'esperando' | 'enviando' | 'hecho') {
+    if (fase) borrados[id] = fase
+    else delete borrados[id]
+    pausa.empezar()
+  }
+
   function pararReloj(id: string) {
-    clearTimeout(relojes.get(id))
+    clearTimeout(relojes.get(id)?.reloj)
     relojes.delete(id)
-    delete borrados[id]
+    pasarA(id)
   }
 
   function interrumpir() {
@@ -253,29 +289,30 @@
 
   async function enviarBorrado(r: Registro) {
     relojes.delete(r.id)
-    borrados[r.id] = 'enviando'
-    await enfocar(r.id, '[tabindex]')
+    pasarA(r.id, 'enviando')
+    await enfocar(r.id, '[tabindex]', { preventScroll: true })
     try {
       await llamar('borrar_registro', { p_registro: r.id })
-      borrados[r.id] = 'hecho'
+      pasarA(r.id, 'hecho')
     } catch (fallo) {
       const { codigo } = comoError(fallo)
       // Es mío y ya no existe: un intento anterior sí llegó, aunque se perdiera la respuesta.
-      if (codigo === 'NO_PARTICIPAS') borrados[r.id] = 'hecho'
+      if (codigo === 'NO_PARTICIPAS') pasarA(r.id, 'hecho')
       else {
-        delete borrados[r.id]
+        pasarA(r.id)
         if (codigo === 'SIN_CONEXION') {
           fallar(r.id, 'No hay conexión, así que puede que no se haya borrado. Vuelve a intentarlo.')
         } else await explicar(r, fallo, 'No se ha borrado. ')
       }
     }
-    pausa.empezar()
-    await enfocar(r.id, borrados[r.id] ? '[tabindex]' : '[data-accion=borrar]')
+    await enfocar(r.id, borrados[r.id] ? '[tabindex]' : '[data-accion=borrar]', { preventScroll: true })
   }
 
   // Textos.
 
   function estado(r: Registro) {
+    if (enviando === r.id && ampliando !== r.id) return 'Enviando…'
+    if (guardados[r.id]) return `✓ Guardado: ${guardados[r.id]}.`
     if (r.mi_estado === 'no_estuvo') return '✗ No estuviste'
     if (r.mi_estado === 'sin_responder') return '? Falta tu respuesta'
     return r.puntua ? '✓ Puntúa' : '… Falta otra confirmación'
@@ -331,6 +368,7 @@
               type="button"
               class={['boton', { 'boton-principal': anio === datos.visto }]}
               aria-pressed={anio === datos.visto}
+              aria-disabled={enviando !== null}
               onclick={() => verAnio(anio)}>{anio}</button
             >
           {/each}
@@ -388,7 +426,12 @@
                         <button type="submit" class="boton boton-principal" aria-disabled={enviando !== null}>
                           {enviando === r.id ? 'Enviando…' : 'Añadir'}
                         </button>
-                        <button type="button" class="boton" onclick={() => dejarDeAmpliar(r)}>Cancelar</button>
+                        <button
+                          type="button"
+                          class="boton"
+                          aria-disabled={enviando !== null}
+                          onclick={() => dejarDeAmpliar(r)}>Cancelar</button
+                        >
                       </div>
                     </form>
                   {:else}

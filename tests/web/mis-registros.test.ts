@@ -12,6 +12,8 @@ const registro = (id: string, extra = {}) => ({
   id, actividad: 'tenis', nombre: 'Tenis', categoria: 'deporte', puntos: 5, fecha: '2027-06-12', es_mio: true,
   mi_estado: 'confirmada', puntua: false, editable: true, personas: [benat('sin_responder')], ...extra,
 })
+const ajeno = (id: string, extra = {}) => registro(id, { es_mio: false, editable: false, ...extra })
+const sinRed = { data: null, error: { message: 'Failed to fetch' }, status: 0 }
 const persona = (id: string, nombre: string) => ({ id, nombre, inicial: nombre[0], color: '#9fd4ff' })
 
 /** Lo que contesta el servidor; cada prueba lo cambia. */
@@ -172,6 +174,62 @@ describe('qué se puede hacer con cada registro', () => {
     await vi.waitFor(() => expect(llamadas('anadir_personas')).toEqual([{ p_registro: 'r1', p_con: ['c'] }]))
     await vi.waitFor(() => expect(f.queryByRole('checkbox')).not.toBeInTheDocument())
   })
+
+  test('mientras se envía la respuesta, la tarjeta lo dice y todos los botones quedan inactivos', async () => {
+    registros[2027] = [ajeno('r1', { mi_estado: 'sin_responder' }), ajeno('r2', { nombre: 'Mus' })]
+    let contestar = (_: unknown) => {}
+    acciones.responder = () => new Promise((resolver) => (contestar = resolver))
+    const f = await abrir()
+    await pulsar(f, 'Estuve')
+    expect(f.getByText('Enviando…')).toBeInTheDocument()
+    expect(f.queryByText('? Falta tu respuesta')).not.toBeInTheDocument()
+    const mus = await fila('Mus')
+    expect(mus.queryByText('Enviando…')).not.toBeInTheDocument()
+    for (const tarjeta of [f, mus]) {
+      for (const boton of tarjeta.getAllByRole('button')) expect(boton).toHaveAttribute('aria-disabled', 'true')
+    }
+    contestar(respuesta(null))
+    await vi.waitFor(() => expect(f.queryByText('Enviando…')).not.toBeInTheDocument())
+    expect(mus.getByRole('button', { name: 'No estuve' })).toHaveAttribute('aria-disabled', 'false')
+  })
+
+  test('una respuesta guardada no parece perdida si falla la recarga, y no se inventa si puntúa', async () => {
+    registros[2027] = [ajeno('r1', { mi_estado: 'sin_responder' })]
+    acciones.responder = () => {
+      acciones.mis_registros = () => sinRed
+      return respuesta(null)
+    }
+    const f = await abrir()
+    await pulsar(f, 'Estuve')
+    expect(await f.findByText('✓ Guardado: estuviste.')).toBeInTheDocument()
+    expect(f.queryByText(/Falta|Puntúa/)).not.toBeInTheDocument()
+    expect(botones(f)).toEqual(['No estuve'])
+
+    // Al recargar de verdad se ve cómo ha quedado.
+    delete acciones.mis_registros
+    registros[2027] = [ajeno('r1', { puntua: true })]
+    await fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    expect(await f.findByText('✓ Puntúa')).toBeInTheDocument()
+    expect(f.queryByText(/Guardado/)).not.toBeInTheDocument()
+  })
+
+  test('añadir a alguien también dice que se envía, y que se ha guardado aunque falle la recarga', async () => {
+    registros[2027] = [registro('r1', { editable: false, puntua: true, personas: [benat('confirmada')] })]
+    let contestar = (_: unknown) => {}
+    acciones.anadir_personas = () => new Promise((resolver) => (contestar = resolver))
+    const f = await abrir()
+    await pulsar(f, 'Añadir a alguien')
+    await reposar()
+    await fireEvent.click(f.getByRole('checkbox', { name: 'Carla' }))
+    await pulsar(f, 'Añadir')
+    expect(f.getByRole('button', { name: 'Enviando…' })).toHaveAttribute('aria-disabled', 'true')
+    expect(f.getByRole('button', { name: 'Cancelar' })).toHaveAttribute('aria-disabled', 'true')
+    acciones.mis_registros = () => sinRed
+    contestar(respuesta(null))
+    expect(await f.findByText('✓ Guardado: has añadido a Carla.')).toBeInTheDocument()
+    expect(f.getByRole('list', { name: 'Con quién' })).toHaveTextContent('Carla no ha contestado')
+    expect(f.queryByRole('button', { name: 'Añadir a alguien' })).not.toBeInTheDocument()
+  })
 })
 
 describe('borrar', () => {
@@ -249,5 +307,65 @@ describe('borrar', () => {
     expect(await f.findByRole('alert')).toHaveTextContent('No se ha borrado: saliste antes')
     await vi.advanceTimersByTimeAsync(10_000)
     expect(llamadas('borrar_registro')).toEqual([])
+  })
+
+  test('«Deshacer» funciona aunque otro borrado acabe de terminar', async () => {
+    registros[2027] = [registro('r1'), registro('r2', { nombre: 'Mus' })]
+    const tenis = await abrir()
+    const mus = await fila('Mus')
+    await pulsar(tenis, 'Borrar')
+    await vi.advanceTimersByTimeAsync(1_000)
+    await pulsar(mus, 'Borrar')
+    await vi.advanceTimersByTimeAsync(5_050)
+    expect(tenis.getByText('Borrado.')).toBeInTheDocument()
+    await pulsar(mus, 'Deshacer')
+    expect(mus.getByRole('button', { name: 'Borrar' })).toBeInTheDocument()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(llamadas('borrar_registro')).toEqual([{ p_registro: 'r1' }])
+  })
+
+  test('«Deshacer» funciona aunque la lista se acabe de recargar por otra tarjeta', async () => {
+    registros[2027] = [registro('r1'), ajeno('r2', { nombre: 'Mus' })]
+    const tenis = await abrir()
+    const mus = await fila('Mus')
+    await pulsar(tenis, 'Borrar')
+    await vi.advanceTimersByTimeAsync(5_500)
+    await pulsar(mus, 'No estuve')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(llamadas('mis_registros')).toHaveLength(2)
+    await pulsar(tenis, 'Deshacer')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(llamadas('borrar_registro')).toEqual([])
+  })
+
+  test('lo que pasa al acabar los 6 segundos no mueve la página', async () => {
+    const f = await abrir()
+    await pulsar(f, 'Borrar')
+    const enfocar = vi.spyOn(HTMLElement.prototype, 'focus')
+    await vi.advanceTimersByTimeAsync(6_100)
+    expect(f.getByText('Borrado.')).toHaveFocus()
+    expect(enfocar.mock.calls.length).toBeGreaterThan(0)
+    for (const opciones of enfocar.mock.calls) expect(opciones).toEqual([{ preventScroll: true }])
+    enfocar.mockRestore()
+  })
+
+  test('cuando el reloj cambia las tarjetas de sitio, un toque desviado no contesta por otra', async () => {
+    registros[2027] = [registro('r1'), ajeno('r2', { nombre: 'Mus' })]
+    let contestar = (_: unknown) => {}
+    acciones.borrar_registro = () => new Promise((resolver) => (contestar = resolver))
+    const tenis = await abrir()
+    const mus = await fila('Mus')
+    await pulsar(tenis, 'Borrar')
+    await vi.advanceTimersByTimeAsync(6_010)
+    expect(tenis.getByText('Borrando…')).toBeInTheDocument()
+    await pulsar(mus, 'No estuve')
+    // Vuelven los botones de la tarjeta y la recarga tarda: otro cambio de sitio.
+    await reposar()
+    acciones.mis_registros = () => new Promise(() => {})
+    contestar(fallo('YA_CONFIRMADO'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(tenis.getByRole('button', { name: 'Borrar' })).toBeInTheDocument()
+    await pulsar(mus, 'No estuve')
+    expect(llamadas('responder')).toEqual([])
   })
 })
