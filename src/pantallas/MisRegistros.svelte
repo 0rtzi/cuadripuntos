@@ -114,8 +114,8 @@
   }
 
   async function avisar(texto: string, error = false) {
-    aviso = { texto, error }
-    await tick()
+    // Va encima de la lista: la mueve entera.
+    await pausa.cambiar(() => (aviso = { texto, error }), pausa.todas())
     avisoEl?.focus()
   }
 
@@ -196,6 +196,9 @@
     })
   }
 
+  /** «Enviando…» deja paso a otro texto, que puede ocupar más líneas. */
+  const dejarDeEnviar = () => void pausa.cambiar(() => (enviando = null))
+
   // Responder.
 
   async function responder(r: Registro, estuve: boolean) {
@@ -211,7 +214,7 @@
     } catch (fallo) {
       await explicar(r, fallo)
     } finally {
-      enviando = null
+      dejarDeEnviar()
       void recontar()
     }
     await enfocar(r.id, '[data-accion=responder]', { preventScroll: true })
@@ -252,7 +255,7 @@
     } catch (fallo) {
       await explicar(r, fallo)
     } finally {
-      enviando = null
+      dejarDeEnviar()
     }
     await enfocar(r.id, '[data-accion=responder]', { preventScroll: true })
   }

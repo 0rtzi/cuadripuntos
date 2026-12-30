@@ -45,6 +45,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  medida?.mockRestore()
   vi.useRealTimers()
 })
 
@@ -61,6 +62,16 @@ async function abrir(nombre?: string) {
 const botones = (f: Awaited<ReturnType<typeof fila>>) => f.queryAllByRole('button').map((b) => b.textContent?.trim())
 const pulsar = (f: Awaited<ReturnType<typeof fila>>, nombre: string) =>
   fireEvent.click(f.getByRole('button', { name: nombre }))
+
+/** jsdom no coloca nada: da la altura de una tarjeta y de sus botones. */
+function colocar(nombre: string, altura: (elemento: Element) => number) {
+  const tarjeta = screen.getByRole('listitem', { name: nombre })
+  const deVerdad = Element.prototype.getBoundingClientRect
+  medida = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return tarjeta.contains(this) ? DOMRect.fromRect({ y: altura(this) }) : deVerdad.call(this)
+  })
+}
+let medida: { mockRestore(): void } | undefined
 
 describe('la lista', () => {
   test('va por meses y muestra el valor de cada registro y ninguna suma', async () => {
@@ -161,6 +172,25 @@ describe('qué se puede hacer con cada registro', () => {
     expect(screen.queryByRole('listitem', { name: 'Tenis' })).not.toBeInTheDocument()
   })
 
+  test('el aviso de arriba mueve toda la lista: un toque desviado no cuenta, y el botón lo enseña', async () => {
+    registros[2027] = [ajeno('r1', { mi_estado: 'sin_responder' }), ajeno('r2', { nombre: 'Mus' })]
+    acciones.responder = () => {
+      registros[2027] = [ajeno('r1', { mi_estado: 'sin_responder' })]
+      return fallo('NO_PARTICIPAS')
+    }
+    const tenis = await abrir()
+    // La que desaparece es la última: de las que quedan, ninguna estaba debajo.
+    await pulsar(await fila('Mus'), 'No estuve')
+    await screen.findByText(/^Mus, .*ya no está/)
+    const estuve = tenis.getByRole('button', { name: 'Estuve' })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(estuve).toHaveAttribute('aria-disabled', 'true')
+    await fireEvent.click(estuve)
+    expect(llamadas('responder')).toHaveLength(1)
+    await reposar()
+    expect(estuve).toHaveAttribute('aria-disabled', 'false')
+  })
+
   test('añadir ofrece solo a quien falta', async () => {
     registros[2027] = [registro('r1', { editable: false, personas: [benat('confirmada')] })]
     const f = await abrir()
@@ -221,19 +251,43 @@ describe('qué se puede hacer con cada registro', () => {
     test('si la primera mueve a la segunda, el toque desviado no cuenta y el botón lo enseña', async () => {
       const tenis = await abrir()
       const mus = await fila('Mus')
-      const tarjetaDeMus = screen.getByRole('listitem', { name: 'Mus' })
-      vi.spyOn(tarjetaDeMus, 'getBoundingClientRect').mockImplementation(() =>
-        DOMRect.fromRect({ y: tenis.queryByRole('button', { name: 'Estuve' }) ? 300 : 250 }),
-      )
+      colocar('Mus', () => (tenis.queryByRole('button', { name: 'Estuve' }) ? 300 : 250))
+      await desviado(tenis, mus)
+    })
+
+    test('también si la mueve que «Enviando…» deje paso a un texto más largo', async () => {
+      const tenis = await abrir()
+      const mus = await fila('Mus')
+      colocar('Mus', () => (tenis.queryByText('Enviando…') ? 300 : 324))
+      await desviado(tenis, mus)
+    })
+
+    test('también si lo que crece es la segunda, por encima de sus botones', async () => {
+      const contestar = acciones.responder
+      acciones.responder = async (args) => {
+        const respondida = await contestar(args)
+        registros[2027][1].personas = [benat('confirmada'), { id: 'c', nombre: 'Carla', estado: 'sin_responder' }]
+        return respondida
+      }
+      const tenis = await abrir()
+      const mus = await fila('Mus')
+      const personas = mus.getByRole('list', { name: 'Con quién' })
+      colocar('Mus', (e) => (e.matches('button') ? 400 + 24 * personas.childElementCount : 300))
+      await desviado(tenis, mus)
+    })
+
+    /** Contesta la primera y toca la segunda 300 ms después de que acabe: no cuenta, y el botón lo enseña. */
+    async function desviado(tenis: Awaited<ReturnType<typeof fila>>, mus: Awaited<ReturnType<typeof fila>>) {
       await pulsar(tenis, 'Estuve')
       await vi.waitFor(() => expect(tenis.queryByRole('button', { name: 'Estuve' })).not.toBeInTheDocument())
+      await vi.waitFor(() => expect(tenis.queryByText('Enviando…')).not.toBeInTheDocument())
       await vi.advanceTimersByTimeAsync(300)
       expect(mus.getByRole('button', { name: 'Estuve' })).toHaveAttribute('aria-disabled', 'true')
       await pulsar(mus, 'Estuve')
       expect(llamadas('responder')).toHaveLength(1)
       await reposar()
       expect(mus.getByRole('button', { name: 'Estuve' })).toHaveAttribute('aria-disabled', 'false')
-    })
+    }
   })
 
   test('una respuesta guardada no parece perdida si falla la recarga, y no se inventa si puntúa', async () => {

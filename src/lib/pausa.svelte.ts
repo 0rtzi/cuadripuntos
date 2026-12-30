@@ -21,16 +21,19 @@ export function crearPausa(milisegundos = 600) {
 }
 
 /**
- * La pausa de una lista de tarjetas: solo alcanza a las que se mueven o cambian de botones. `tarjetas` da, por orden, el id
- * de cada una en la página y lo que decide sus botones; los recuentos y otros textos no van ahí.
+ * La pausa de una lista de tarjetas: solo alcanza a aquellas cuyos botones se mueven o cambian. `tarjetas` da, por orden, el
+ * id de cada una en la página y lo que decide sus botones; los recuentos y otros textos no van ahí.
  */
 export function crearPausaDeLista(tarjetas: () => { id: string; botones: unknown[] }[]) {
   const pausa = crearPausa()
   const huellas = () =>
     new Map(
       tarjetas().map(({ id, botones }, i) => {
-        const alto = document.getElementById(id)?.getBoundingClientRect().top ?? 0
-        return [id, JSON.stringify([i, Math.round(alto), botones])]
+        const sitios = [...(document.getElementById(id)?.querySelectorAll('button') ?? [])].map((boton) => {
+          const { left, top } = boton.getBoundingClientRect()
+          return [Math.round(left), Math.round(top)]
+        })
+        return [id, JSON.stringify([i, sitios, botones])]
       }),
     )
   const todas = () => tarjetas().map((t) => t.id)
