@@ -10,7 +10,9 @@
   import Administracion from './pantallas/Administracion.svelte'
   import Cuenta from './pantallas/Cuenta.svelte'
   import Entrar from './pantallas/Entrar.svelte'
+  import MisRegistros from './pantallas/MisRegistros.svelte'
   import Proponer from './pantallas/Proponer.svelte'
+  import Registrar from './pantallas/Registrar.svelte'
 
   onMount(() => {
     if (!configurado) return
@@ -44,6 +46,11 @@
       <Actividades />
     {:else if ruta.actual === '#/proponer'}
       <Proponer />
+    {:else if ruta.actual === '#/registrar'}
+      <!-- De editar un registro a apuntar otro se empieza de cero. -->
+      {#key ruta.consulta}<Registrar />{/key}
+    {:else if ruta.actual === '#/mis-registros'}
+      <MisRegistros />
     {:else if ruta.actual === '#/administracion' && sesion.perfil.admin}
       <Administracion />
     {:else}

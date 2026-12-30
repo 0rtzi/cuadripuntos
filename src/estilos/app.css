@@ -41,6 +41,11 @@
   box-sizing: border-box;
 }
 
+/* Lo que recibe el foco no queda tapado por la barra de abajo. */
+html {
+  scroll-padding-bottom: 96px;
+}
+
 body {
   margin: 0;
   background: var(--blanco);

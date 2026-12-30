@@ -13,19 +13,19 @@ export const RUTAS = {
 export type Ruta = keyof typeof RUTAS
 
 // Lo que va tras «?» son datos para la pantalla, no otra pantalla.
-function leer(): Ruta {
-  const camino = location.hash.split('?')[0]
-  return Object.hasOwn(RUTAS, camino) ? (camino as Ruta) : '#/'
+function leer(): { actual: Ruta; consulta: string } {
+  const [camino, consulta = ''] = location.hash.split('?')
+  return { actual: Object.hasOwn(RUTAS, camino) ? (camino as Ruta) : '#/', consulta }
 }
 
-export const ruta = $state({ actual: leer() })
+export const ruta = $state(leer())
 
 addEventListener('hashchange', () => {
-  ruta.actual = leer()
+  Object.assign(ruta, leer())
 })
 
 export function ir(destino: string): void {
   location.hash = destino
   // El evento «hashchange» llega más tarde; la pantalla cambia ya.
-  ruta.actual = leer()
+  Object.assign(ruta, leer())
 }

@@ -24,6 +24,17 @@ const MENSAJES = new Map([
   ['YA_HAY_PROPUESTA', 'Ya hay una votación abierta sobre esa actividad. Espera a que se cierre.'],
   ['NO_ES_TUYA', 'Eso solo puede hacerlo quien lo creó.'],
   ['VOTACION_CERRADA', 'Esa votación ya se ha cerrado. Mira cómo ha quedado en «Últimas votaciones».'],
+  ['FECHA_NO_VALIDA', 'Ese día no vale: la primera temporada empieza el 1 de enero de 2027. Elige otro.'],
+  ['FECHA_FUTURA', 'Ese día aún no ha llegado. Elige hoy o uno anterior.'],
+  ['ANIO_CERRADO', 'Ese año ya está destapado y no admite cambios. Solo se puede apuntar en el año en curso.'],
+  ['ANTES_DE_APROBARSE', 'Ese día la actividad aún no estaba aprobada. Elige un día posterior u otra actividad.'],
+  ['FALTA_GENTE', 'Esta actividad se hace con alguien más. Elige con quién ha sido.'],
+  ['PERSONA_NO_VALIDA', 'Alguien de quienes has elegido ya no está en el grupo. Revisa con quién fue.'],
+  ['YA_CUENTA', 'Ya tienes esa actividad apuntada ese día, y solo cuenta una vez. Búscala en «Lo que has apuntado».'],
+  ['YA_PENDIENTE', 'Alguien ya lo apuntó contigo y espera tu respuesta. Contesta en «Lo que has apuntado».'],
+  ['YA_CONFIRMADO', 'Alguien ya lo ha confirmado, así que no se puede cambiar ni borrar. En «Lo que has apuntado» puedes añadir a alguien o decir que no estuviste.'],
+  ['NO_PARTICIPAS', 'Ese registro ya no está, o ya no estás en él: puede que quien lo apuntó lo haya borrado o cambiado.'],
+  ['HA_CAMBIADO', 'La actividad o el día ha cambiado desde que lo abriste. Mira cómo ha quedado y vuelve a contestar.'],
 ])
 
 export const mensajeDe = (codigo: string): string =>
