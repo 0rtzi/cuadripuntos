@@ -186,13 +186,20 @@ end $$;
 
 -- Solo para la Edge Function admin-usuarios, que antes comprueba que quien llama administra. Con service_role no hay
 -- persona que llame, así que no empiezan por privado.yo().
+-- Las que cambian quién está activo ponen al día las votaciones (migración de actividades) antes, para que lo ya
+-- vencido cuente a las personas de entonces, y después, por si ya no falta nadie por votar.
 
 create function public.srv_crear_persona(p_auth_id uuid, p_usuario text, p_nombre text, p_inicial text, p_color text)
 returns uuid
 language plpgsql security definer set search_path = ''
 as $$
+declare
+  persona_id uuid;
 begin
-  return privado.guardar_persona(null, p_auth_id, p_usuario, p_nombre, p_inicial, p_color);
+  perform privado.cerrar_propuestas();
+  persona_id := privado.guardar_persona(null, p_auth_id, p_usuario, p_nombre, p_inicial, p_color);
+  perform privado.cerrar_propuestas();
+  return persona_id;
 end $$;
 
 create function public.srv_vincular(p_id uuid, p_auth_id uuid) returns void
@@ -221,10 +228,12 @@ as $$
 declare
   cuenta uuid;
 begin
+  perform privado.cerrar_propuestas();
   update privado.persona set activa = p_activa where id = p_id returning auth_id into cuenta;
   if not found then
     raise exception using message = 'NO_EXISTE';
   end if;
+  perform privado.cerrar_propuestas();
   return cuenta;
 end $$;
 

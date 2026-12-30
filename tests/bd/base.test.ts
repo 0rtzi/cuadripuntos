@@ -218,9 +218,11 @@ describe('permisos', () => {
       from pg_proc where pronamespace = 'public'::regnamespace order by proname`)
     expect(funciones).toEqual(
       [
-        ...['admin_editar_persona', 'admin_personas', 'estado_temporada', 'mi_perfil', 'personas_activas'].map(
-          (nombre) => ({ nombre, autenticado: true, servicio: false }),
-        ),
+        ...[
+          'admin_corregir_actividad', 'admin_editar_persona', 'admin_personas', 'catalogo', 'estado_temporada',
+          'mi_perfil', 'personas_activas', 'proponer_alta', 'proponer_cambio', 'proponer_retirada', 'retirar_propuesta',
+          'ultimas_votaciones', 'votaciones_abiertas', 'votar',
+        ].map((nombre) => ({ nombre, autenticado: true, servicio: false })),
         // Solo para la Edge Function.
         ...['srv_activar', 'srv_crear_persona', 'srv_cuenta_sin_persona', 'srv_vincular'].map((nombre) => ({
           nombre, autenticado: false, servicio: true,
