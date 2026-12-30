@@ -219,9 +219,10 @@ describe('permisos', () => {
     expect(funciones).toEqual(
       [
         ...[
-          'admin_corregir_actividad', 'admin_editar_persona', 'admin_personas', 'catalogo', 'estado_temporada',
-          'mi_perfil', 'personas_activas', 'proponer_alta', 'proponer_cambio', 'proponer_retirada', 'retirar_propuesta',
-          'ultimas_votaciones', 'votaciones_abiertas', 'votar',
+          'admin_corregir_actividad', 'admin_editar_persona', 'admin_personas', 'anadir_personas', 'borrar_registro',
+          'catalogo', 'editar_registro', 'estado_temporada', 'mi_perfil', 'mis_registros', 'pendientes',
+          'personas_activas', 'proponer_alta', 'proponer_cambio', 'proponer_retirada', 'registrar', 'responder',
+          'retirar_propuesta', 'ultimas_votaciones', 'votaciones_abiertas', 'votar',
         ].map((nombre) => ({ nombre, autenticado: true, servicio: false })),
         // Solo para la Edge Function.
         ...['srv_activar', 'srv_crear_persona', 'srv_cuenta_sin_persona', 'srv_vincular'].map((nombre) => ({
