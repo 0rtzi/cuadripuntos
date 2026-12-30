@@ -55,6 +55,7 @@ export default {
           }),
         ),
       vincular: (id, authId) => rpc(supabaseAdmin.rpc('srv_vincular', { p_id: id, p_auth_id: authId })),
+      cuentaDe: (id) => rpc(supabaseAdmin.rpc('srv_cuenta', { p_id: id })),
       activar: (id, activa) => rpc(supabaseAdmin.rpc('srv_activar', { p_id: id, p_activa: activa })),
     }
 

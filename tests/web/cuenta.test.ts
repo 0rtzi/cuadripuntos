@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '../../src/App.svelte'
 import { ir } from '../../src/lib/ruta.svelte'
 import { sesion } from '../../src/lib/sesion.svelte'
-import { conSesion, reiniciar, respuesta, supabase, temporal, PERFIL } from './supabase-falso'
+import { conSesion, enviarContrasena, reiniciar, respuesta, supabase, temporal, PERFIL } from './supabase-falso'
 
 vi.mock('../../src/lib/supabase', () => import('./supabase-falso'))
 
@@ -49,8 +49,7 @@ describe('Tu cuenta', () => {
       email: 'ana@cuadripuntos.invalid',
       password: 'la-de-antes',
     })
-    expect(temporal.auth.setSession).toHaveBeenCalledWith({ access_token: 'acceso', refresh_token: 'renovacion' })
-    expect(temporal.auth.updateUser).toHaveBeenCalledWith({ password: 'la-nueva-1' })
+    expect(enviarContrasena).toHaveBeenCalledWith('acceso', 'la-nueva-1')
     expect(supabase.auth.signInWithPassword).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Contraseña actual')).toHaveValue('')
     expect(screen.getByLabelText('Contraseña nueva')).toHaveValue('')
@@ -61,7 +60,7 @@ describe('Tu cuenta', () => {
     render(App)
     await cambiar()
     expect(await screen.findByRole('alert')).toHaveTextContent('La contraseña actual no coincide.')
-    expect(temporal.auth.updateUser).not.toHaveBeenCalled()
+    expect(enviarContrasena).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Contraseña nueva')).toHaveValue('la-nueva-1')
   })
 
@@ -72,11 +71,18 @@ describe('Tu cuenta', () => {
     expect(temporal.auth.signInWithPassword).not.toHaveBeenCalled()
   })
 
+  test('la nueva no pasa de 72 caracteres, y se dice', async () => {
+    render(App)
+    const nueva = await screen.findByLabelText('Contraseña nueva')
+    expect(nueva).toHaveAttribute('maxlength', '72')
+    expect(nueva).toHaveAccessibleDescription('Entre 8 y 72 caracteres.')
+  })
+
   test.each([
     [{ code: 'same_password', status: 422 }, 'distinta de la actual'],
     [{ name: 'AuthRetryableFetchError', status: 0 }, 'No hay conexión.'],
   ])('si Auth responde %o lo explica y deja reintentar', async (error, texto) => {
-    temporal.auth.updateUser.mockResolvedValue({ data: {}, error })
+    enviarContrasena.mockResolvedValue(error)
     render(App)
     await cambiar()
     expect(await screen.findByRole('alert')).toHaveTextContent(texto)
@@ -88,11 +94,11 @@ describe('Tu cuenta', () => {
     await cambiar()
     await fireEvent.click(screen.getByRole('button', { name: /Cambia/ }))
     await screen.findByText('Contraseña cambiada.')
-    expect(temporal.auth.updateUser).toHaveBeenCalledTimes(1)
+    expect(enviarContrasena).toHaveBeenCalledTimes(1)
   })
 
   test('si Auth ya no reconoce la sesión, vuelve a Entrar con el aviso', async () => {
-    temporal.auth.updateUser.mockResolvedValue({ data: {}, error: { name: 'AuthSessionMissingError', status: 400 } })
+    enviarContrasena.mockResolvedValue({ code: 'session_not_found', status: 403 })
     render(App)
     await cambiar()
     expect(await screen.findByText('Tu sesión se ha cerrado. Vuelve a entrar.')).toBeInTheDocument()

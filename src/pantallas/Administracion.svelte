@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
   import CuadroPersona from '../componentes/CuadroPersona.svelte'
   import Estado from '../componentes/Estado.svelte'
   import { administrar, llamar } from '../lib/api'
@@ -34,16 +35,23 @@
   let enviando = $state(false)
   /** El resultado de la última acción, junto a la fila en la que se hizo (null: arriba). */
   let resultado = $state<{ id: string | null; texto: string; error: boolean } | null>(null)
+  /** A quiénes la base de datos ya les ha cortado el acceso sin que se haya podido bloquear también su cuenta. */
+  const aMedias = new SvelteSet<string>()
   let abridor: HTMLElement | null = null
 
   const mensaje = (fallo: unknown) => (fallo instanceof ErrorApp ? fallo : new ErrorApp('DESCONOCIDO')).mensaje
+
+  async function pedirLista() {
+    const lista = await llamar<Fila[]>('admin_personas')
+    personas = lista.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    errorDeCarga = null
+  }
 
   async function cargar() {
     cargando = personas === null
     errorDeCarga = null
     try {
-      const lista = await llamar<Fila[]>('admin_personas')
-      personas = lista.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+      await pedirLista()
     } catch (fallo) {
       errorDeCarga = mensaje(fallo)
     } finally {
@@ -76,9 +84,12 @@
     abridor?.focus()
   }
 
-  /** Hace algo con una persona y, si sale bien, vuelve a pedir la lista. Si falla, el formulario sigue como estaba. */
-  async function hacer(id: string | null, accion: () => Promise<unknown>, hecho: string) {
-    if (enviando) return
+  /**
+   * Hace algo con una persona, vuelve a pedir la lista y dice si ha salido bien. Si falla, el formulario sigue como
+   * estaba.
+   */
+  async function hacer(id: string | null, accion: () => Promise<unknown>, hecho: string): Promise<boolean> {
+    if (enviando) return false
     enviando = true
     resultado = null
     try {
@@ -86,8 +97,13 @@
       if (abierto) await cerrar()
       resultado = { id, texto: hecho, error: false }
       await cargar()
+      return true
     } catch (fallo) {
       resultado = { id, texto: mensaje(fallo), error: true }
+      // Puede haberse hecho una parte, o todo y haberse perdido la respuesta. Si la lista tampoco llega, basta con el
+      // aviso que ya hay.
+      if (!(fallo instanceof ErrorApp && fallo.codigo === 'SIN_ACCESO')) await pedirLista().catch(() => {})
+      return false
     } finally {
       enviando = false
     }
@@ -121,19 +137,47 @@
       void hacer(
         id,
         () => administrar({ tipo: persona.con_acceso ? 'contrasena' : 'dar_acceso', id: persona.id, contrasena }),
-        persona.con_acceso ? 'Contraseña cambiada.' : `${persona.nombre} ya puede entrar.`,
+        persona.con_acceso
+          ? 'Contraseña cambiada.'
+          : persona.activa
+            ? `${persona.nombre} ya puede entrar.`
+            : `${persona.nombre} ya tiene cuenta, pero no podrá entrar hasta que pulses «Desbloquear».`,
       )
     }
   }
 
-  function bloquear(persona: Fila) {
+  async function bloquear(persona: Fila) {
     if (enviando) return
     abierto = null
-    void hacer(
-      persona.id,
-      () => administrar({ tipo: persona.activa ? 'bloquear' : 'desbloquear', id: persona.id }),
-      persona.activa ? `${persona.nombre} ya no puede entrar.` : `${persona.nombre} puede volver a entrar.`,
-    )
+    const { id, nombre } = persona
+    if (await hacer(id, () => administrar({ tipo: 'bloquear', id }), `${nombre} ya no puede entrar.`)) {
+      aMedias.delete(id)
+    } else if (personas?.some((p) => p.id === id && !p.activa)) {
+      aMedias.add(id)
+      resultado = {
+        id,
+        texto: `${nombre} ya no puede entrar, pero el bloqueo se ha quedado a medias. Pulsa «Terminar de bloquear».`,
+        error: true,
+      }
+    }
+  }
+
+  /** Si sale bien, su botón desaparece: el foco pasa al de al lado. */
+  async function terminar(evento: Event, persona: Fila) {
+    const vecino = (evento.currentTarget as HTMLElement).previousElementSibling as HTMLElement
+    await bloquear(persona)
+    await tick()
+    if (!aMedias.has(persona.id)) vecino.focus({ preventScroll: true })
+  }
+
+  async function desbloquear(persona: Fila) {
+    if (enviando) return
+    abierto = null
+    const { id, nombre } = persona
+    const hecho = persona.con_acceso
+      ? `${nombre} puede volver a entrar.`
+      : `Bloqueo quitado, pero ${nombre} no tiene cuenta y no puede entrar. Pulsa «Dar acceso».`
+    if (await hacer(id, () => administrar({ tipo: 'desbloquear', id }), hecho)) aMedias.delete(id)
   }
 
   const enfocar = (elemento: HTMLElement) => elemento.focus()
@@ -207,7 +251,7 @@
           {@render ficha()}
           <label for="clave">Contraseña</label>
           <input id="clave" type="password" required maxlength="72" autocomplete="new-password" aria-describedby="clave-nota" bind:value={datos.contrasena} />
-          <p id="clave-nota" class="nota">Mínimo 8 caracteres.</p>
+          <p id="clave-nota" class="nota">Entre 8 y 72 caracteres.</p>
           {@render pie('Crear')}
         </form>
       {/if}
@@ -237,9 +281,20 @@
                 {/if}
               </button>
               {#if persona.id !== sesion.perfil?.id}
-                <button type="button" class="boton" aria-disabled={enviando} onclick={() => bloquear(persona)}>
+                <!-- Un solo botón que cambia de texto: así conserva el foco. -->
+                <button
+                  type="button"
+                  class="boton"
+                  aria-disabled={enviando}
+                  onclick={() => (persona.activa ? bloquear(persona) : desbloquear(persona))}
+                >
                   {persona.activa ? 'Bloquear' : 'Desbloquear'} <span class="oculto">a {persona.nombre}</span>
                 </button>
+                {#if !persona.activa && aMedias.has(persona.id)}
+                  <button type="button" class="boton" aria-disabled={enviando} onclick={(e) => terminar(e, persona)}>
+                    Terminar de bloquear <span class="oculto">a {persona.nombre}</span>
+                  </button>
+                {/if}
               {/if}
             </div>
 
@@ -265,7 +320,7 @@
                   bind:value={datos.contrasena}
                   {@attach enfocar}
                 />
-                <p id="clave-nota" class="nota">Mínimo 8 caracteres. Luego díselo a {persona.nombre}.</p>
+                <p id="clave-nota" class="nota">Entre 8 y 72 caracteres. Luego díselo a {persona.nombre}.</p>
                 {@render pie('Guardar')}
               </form>
             {/if}
@@ -336,8 +391,8 @@
     overflow-wrap: anywhere;
   }
 
-  /* Los avisos vacíos no dejan hueco. */
+  /* Los avisos vacíos no dejan hueco, pero siguen ahí para el lector de pantalla: por eso no «display: none». */
   [role='status']:empty {
-    display: none;
+    position: absolute;
   }
 </style>

@@ -40,6 +40,8 @@ export interface Deps {
   bloquearCuenta(authId: string, bloqueada: boolean): Promise<void>
   crearPersona(authId: string, datos: Datos): Promise<unknown>
   vincular(id: string, authId: string): Promise<unknown>
+  /** srv_cuenta: la cuenta de la persona, o null si no tiene. */
+  cuentaDe(id: string): Promise<string | null>
   /** srv_activar: devuelve la cuenta de la persona, o null si no tiene. */
   activar(id: string, activa: boolean): Promise<string | null>
 }
@@ -158,8 +160,7 @@ async function hacer(accion: Accion, deps: Deps, yo: string) {
 
   if (accion.tipo === 'bloquear' && accion.id === yo) fallar('NO_A_TI')
   const persona = (await deps.personas()).find((p) => p.id === accion.id) ?? fallar('NO_EXISTE')
-  // srv_activar con el estado que ya tiene no cambia nada: sirve para saber su cuenta.
-  const cuentaActual = async () => (await deps.activar(persona.id, persona.activa)) ?? fallar('SIN_CUENTA')
+  const cuentaActual = async () => (await deps.cuentaDe(persona.id)) ?? fallar('SIN_CUENTA')
 
   switch (accion.tipo) {
     case 'dar_acceso':
@@ -171,7 +172,8 @@ async function hacer(accion: Accion, deps: Deps, yo: string) {
       return deps.cambiarContrasena(await cuentaActual(), accion.contrasena)
 
     case 'bloquear': {
-      // Primero la base de datos, que corta el acceso al momento también a las sesiones abiertas.
+      // Primero la base de datos, que corta el acceso al momento también a las sesiones abiertas. Si después falla Auth,
+      // se puede repetir: a quien ya está bloqueado le vuelve a pasar lo mismo.
       const authId = await deps.activar(persona.id, false)
       if (authId) await deps.bloquearCuenta(authId, true)
       return

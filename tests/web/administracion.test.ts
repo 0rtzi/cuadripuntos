@@ -163,6 +163,96 @@ describe('acciones', () => {
     expect(enviado()).toEqual([['admin-usuarios', { tipo: 'bloquear', id: '2' }]])
   })
 
+  /** Desde ahora, la lista llega así. */
+  const listaNueva = (cambio: (p: (typeof PERSONAS)[number]) => object) =>
+    supabase.rpc.mockImplementation(async (funcion: string) =>
+      respuesta(
+        funcion === 'mi_perfil'
+          ? { ...PERFIL, admin: true }
+          : funcion === 'admin_personas'
+            ? PERSONAS.map((p) => ({ ...p, ...cambio(p) }))
+            : null,
+      ),
+    )
+
+  test('un bloqueo que se queda a medias lo dice, y se puede terminar', async () => {
+    render(App)
+    const bloquear = await boton('Bloquear a Beñat')
+    // La base de datos ya le ha cortado el acceso, pero Auth ha fallado.
+    listaNueva((p) => (p.id === '2' ? { activa: false } : {}))
+    supabase.functions.invoke.mockResolvedValueOnce(rechazo(500, {}))
+    await fireEvent.click(bloquear)
+    const terminar = await boton('Terminar de bloquear a Beñat')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Beñat ya no puede entrar, pero el bloqueo se ha quedado a medias. Pulsa «Terminar de bloquear».',
+    )
+    expect(filaDe('Beñat')).toHaveTextContent('Bloqueada')
+    // También se puede dar marcha atrás.
+    expect(screen.getByRole('button', { name: 'Desbloquear a Beñat' })).toBeInTheDocument()
+
+    await fireEvent.click(terminar)
+    expect(await screen.findByText('Beñat ya no puede entrar.')).toBeInTheDocument()
+    expect(enviado()).toEqual([
+      ['admin-usuarios', { tipo: 'bloquear', id: '2' }],
+      ['admin-usuarios', { tipo: 'bloquear', id: '2' }],
+    ])
+    await vi.waitFor(() => expect(terminar).not.toBeInTheDocument())
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Desbloquear a Beñat' })).toHaveFocus())
+  })
+
+  test('si el bloqueo no ha llegado a nada, el botón sigue siendo «Bloquear»', async () => {
+    supabase.functions.invoke.mockResolvedValue(rechazo(500, {}))
+    render(App)
+    await fireEvent.click(await boton('Bloquear a Beñat'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Algo ha fallado.')
+    expect(screen.getByRole('button', { name: 'Bloquear a Beñat' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Terminar/ })).not.toBeInTheDocument()
+  })
+
+  test('cuando una acción falla se vuelve a pedir la lista, y el formulario sigue como estaba', async () => {
+    render(App)
+    await fireEvent.click(await boton('Dar acceso a Eva'))
+    await escribir('Contraseña nueva', 'ocho-letras')
+    listaNueva((p) => (p.id === '4' ? { con_acceso: true } : {}))
+    supabase.functions.invoke.mockResolvedValue(rechazo(400, { error: 'YA_TIENE_ACCESO' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Esa persona ya tiene cuenta.')
+    await vi.waitFor(() => expect(filaDe('Eva')).toHaveTextContent('Puede entrar'))
+    expect(screen.getByLabelText('Contraseña nueva')).toHaveValue('ocho-letras')
+  })
+
+  test('si tampoco llega la lista, queda la que había y un solo aviso', async () => {
+    render(App)
+    const bloquear = await boton('Bloquear a Beñat')
+    supabase.rpc.mockResolvedValue(fallo('TypeError: Failed to fetch', 0))
+    supabase.functions.invoke.mockResolvedValue({ data: null, error: new FunctionsFetchError('Failed to fetch') })
+    await fireEvent.click(bloquear)
+    expect(await screen.findByRole('alert')).toHaveTextContent('No hay conexión.')
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Bloquear a Beñat' })).toHaveAttribute('aria-disabled', 'false'))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  test('dar acceso a alguien bloqueado no dice que ya puede entrar', async () => {
+    listaNueva((p) => (p.id === '4' ? { activa: false } : {}))
+    render(App)
+    await fireEvent.click(await boton('Dar acceso a Eva'))
+    await escribir('Contraseña nueva', 'ocho-letras')
+    await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(
+      await screen.findByText('Eva ya tiene cuenta, pero no podrá entrar hasta que pulses «Desbloquear».'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/ya puede entrar/)).not.toBeInTheDocument()
+  })
+
+  test('desbloquear a alguien sin cuenta no dice que puede volver a entrar', async () => {
+    listaNueva((p) => (p.id === '4' ? { activa: false } : {}))
+    render(App)
+    await fireEvent.click(await boton('Desbloquear a Eva'))
+    expect(
+      await screen.findByText('Bloqueo quitado, pero Eva no tiene cuenta y no puede entrar. Pulsa «Dar acceso».'),
+    ).toBeInTheDocument()
+  })
+
   test('desbloquear', async () => {
     render(App)
     await fireEvent.click(await boton('Desbloquear a Dani'))

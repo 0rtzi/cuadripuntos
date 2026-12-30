@@ -156,6 +156,7 @@ async function administrar(cuenta: string, accion: Accion) {
         p_color: color,
       }),
     vincular: (id, authId) => servicio.rpc('srv_vincular', { p_id: id, p_auth_id: authId }),
+    cuentaDe: (id) => servicio.rpc('srv_cuenta', { p_id: id }),
     activar: (id, activa) => servicio.rpc('srv_activar', { p_id: id, p_activa: activa }),
   }
   return manejar(accion, deps)

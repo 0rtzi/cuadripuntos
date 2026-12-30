@@ -7,14 +7,23 @@ const red = vi.hoisted(() => {
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'clave-publicable')
   const estado = {
     sinRed: false,
+    /** Se corta al enviar el cambio. */
+    cortar: false,
     /** Cuántas peticiones de cada tipo dejar esperando. */
     retener: new Map<string, Promise<void>>(),
     cambios: [] as string[],
+    nuevas: [] as unknown[],
     salidas: [] as string[],
+    renovaciones: 0,
     emitidos: 0,
+    /** Cuánto duran los tokens y cuánto tarda cada petición, en segundos. */
+    duran: 3600,
+    tarda: 0,
+    /** Lo que contesta Auth al cambio, si no lo acepta. */
+    rechazo: null as [number, unknown] | null,
   }
-  const json = (cuerpo: unknown) =>
-    new Response(JSON.stringify(cuerpo), { status: 200, headers: { 'content-type': 'application/json' } })
+  const json = (cuerpo: unknown, status = 200) =>
+    new Response(JSON.stringify(cuerpo), { status, headers: { 'content-type': 'application/json' } })
   const parte = (datos: object) => Buffer.from(JSON.stringify(datos)).toString('base64url')
   const persona = (acceso: string) => JSON.parse(Buffer.from(acceso.split('.')[1], 'base64url').toString())
 
@@ -26,23 +35,31 @@ const red = vi.hoisted(() => {
 
   vi.stubGlobal('fetch', async (entrada: string | URL, opciones: RequestInit = {}) => {
     if (estado.sinRed) throw new TypeError('Failed to fetch')
+    if (estado.tarda) vi.setSystemTime(Date.now() + estado.tarda * 1000)
     const url = String(entrada)
     const portador = new Headers(opciones.headers).get('authorization')?.replace('Bearer ', '') ?? ''
     if (url.includes('/auth/v1/token')) {
+      if (url.includes('grant_type=refresh_token')) {
+        estado.renovaciones++
+        return json({ error_code: 'refresh_token_not_found' }, 400)
+      }
       const quien = JSON.parse(String(opciones.body)).email.split('@')[0]
       await esperar('token')
-      const caduca = Math.floor(Date.now() / 1000) + 3600
+      const caduca = Math.floor(Date.now() / 1000) + estado.duran
       const acceso = `${parte({ alg: 'HS256' })}.${parte({ sub: quien, exp: caduca, n: ++estado.emitidos })}.firm`
       return json({
         access_token: acceso, refresh_token: `renovacion-${estado.emitidos}`, token_type: 'bearer',
-        expires_in: 3600, expires_at: caduca, user: { id: quien },
+        expires_in: estado.duran, expires_at: caduca, user: { id: quien },
       })
     }
     if (url.includes('/auth/v1/user')) {
       const { sub } = persona(portador)
       if (opciones.method === 'PUT') {
         await esperar('cambio')
+        if (estado.cortar) throw new TypeError('Failed to fetch')
+        if (estado.rechazo) return json(estado.rechazo[1], estado.rechazo[0])
         estado.cambios.push(portador)
+        estado.nuevas.push(JSON.parse(String(opciones.body)))
       }
       return json({ id: sub })
     }
@@ -71,11 +88,18 @@ function retener(que: string) {
 const enCurso = (que: string) => vi.waitFor(() => expect(red.retener.has(que)).toBe(false))
 
 beforeEach(async () => {
+  vi.useRealTimers()
   red.sinRed = false
+  red.cortar = false
+  red.duran = 3600
+  red.tarda = 0
+  red.rechazo = null
   red.retener.clear()
   await salir()
   red.cambios = []
+  red.nuevas = []
   red.salidas = []
+  red.renovaciones = 0
 })
 
 test('el cambio se envía con la sesión guardada, que sigue siendo la misma', async () => {
@@ -84,11 +108,58 @@ test('el cambio se envía con la sesión guardada, que sigue siendo la misma', a
   await cambiarContrasena('x', 'nueva-123')
   // El servidor cierra todas las sesiones menos la que pide el cambio: tiene que ser la que se queda.
   expect(red.cambios).toEqual([antes.access_token])
+  expect(red.nuevas).toEqual([{ password: 'nueva-123' }])
   expect(guardada()).toEqual(antes)
   expect(sesion.perfil?.usuario).toBe('ana')
   // Solo se cierra la de la comprobación.
   expect(red.salidas).toHaveLength(1)
   expect(red.salidas[0]).not.toBe(antes.access_token)
+})
+
+test('con el token a punto de caducar tampoco se renueva: dejaría inservible el de la sesión guardada', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  red.duran = 101
+  await entrar('ana', 'x')
+  const antes = guardada()
+  // Al leer la sesión quedan 91 s, uno más del margen con el que auth-js renueva; con otra petición, menos.
+  red.tarda = 5
+  await cambiarContrasena('x', 'nueva-123')
+  expect(red.renovaciones).toBe(0)
+  expect(red.cambios).toEqual([antes.access_token])
+  expect(guardada()).toEqual(antes)
+})
+
+test.each([
+  [422, { code: 422, error_code: 'same_password', msg: 'x' }, 'CONTRASENA_IGUAL'],
+  [422, { code: 422, error_code: 'weak_password', msg: 'x' }, 'CONTRASENA_DEBIL'],
+  [400, { code: 400, msg: 'x' }, 'DESCONOCIDO'],
+  [503, {}, 'SIN_CONEXION'],
+])('si Auth contesta %i %o, la sesión sigue y el fallo es %s', async (estado, cuerpo, codigo) => {
+  await entrar('ana', 'x')
+  const antes = guardada()
+  red.rechazo = [estado, cuerpo]
+  await expect(cambiarContrasena('x', 'nueva-123')).rejects.toMatchObject({ codigo })
+  expect(guardada()).toEqual(antes)
+  expect(sesion.perfil?.usuario).toBe('ana')
+})
+
+test('si se corta al enviar el cambio, lo dice y la sesión sigue', async () => {
+  await entrar('ana', 'x')
+  const antes = guardada()
+  const soltar = retener('cambio')
+  red.cortar = true
+  const cambio = cambiarContrasena('x', 'nueva-123').catch((fallo) => fallo.codigo)
+  await enCurso('cambio')
+  soltar()
+  expect(await cambio).toBe('SIN_CONEXION')
+  expect(guardada()).toEqual(antes)
+})
+
+test('si la sesión ya no existe en Auth, se cierra aquí también', async () => {
+  await entrar('ana', 'x')
+  red.rechazo = [403, { code: 403, error_code: 'session_not_found', msg: 'x' }]
+  await expect(cambiarContrasena('x', 'nueva-123')).rejects.toMatchObject({ codigo: 'SIN_ACCESO' })
+  expect(sesion.perfil).toBeNull()
 })
 
 describe.each(['token', 'cambio'])('saliendo mientras espera «%s»', (espera) => {

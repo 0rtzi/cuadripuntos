@@ -60,8 +60,8 @@
       <input id="actual" type="password" autocomplete="current-password" required bind:value={actual} />
 
       <label for="nueva">Contraseña nueva</label>
-      <input id="nueva" type="password" autocomplete="new-password" required aria-describedby="nueva-nota" bind:value={nueva} />
-      <p id="nueva-nota" class="nota">Mínimo 8 caracteres.</p>
+      <input id="nueva" type="password" autocomplete="new-password" required maxlength="72" aria-describedby="nueva-nota" bind:value={nueva} />
+      <p id="nueva-nota" class="nota">Entre 8 y 72 caracteres.</p>
 
       {#if error}<p class="mensaje mensaje-error" role="alert">{error}</p>{/if}
       <!-- Siempre presente: así el lector de pantalla anuncia el cambio. -->

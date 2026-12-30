@@ -30,6 +30,7 @@ function dobles({ admin = true, personas = [persona(ADMIN, 'ana', { admin: true 
     bloquearCuenta: vi.fn(apuntar('bloquearCuenta', undefined)),
     crearPersona: vi.fn(apuntar('crearPersona', undefined)),
     vincular: vi.fn(apuntar('vincular', undefined)),
+    cuentaDe: vi.fn(async (): Promise<string | null> => 'cuenta-de-benat'),
     activar: vi.fn(apuntar<string | null>('activar', 'cuenta-de-benat')),
   } satisfies Deps
   return { deps, pasos }
@@ -170,13 +171,11 @@ describe('cuentas de quien ya existe', () => {
     expect(pasos).toEqual([])
   })
 
-  test('contrasena la cambia sin tocar si está activa', async () => {
+  test('contrasena la cambia sin escribir nada en la base de datos', async () => {
     const { deps, pasos } = dobles({ personas: [persona(BENAT, 'benat', { activa: false })] })
     expect(await manejar({ tipo: 'contrasena', id: BENAT, contrasena: 'ocho-letras' }, deps)).toEqual(OK)
-    expect(pasos).toEqual([
-      ['activar', BENAT, false],
-      ['cambiarContrasena', 'cuenta-de-benat', 'ocho-letras'],
-    ])
+    expect(deps.cuentaDe).toHaveBeenCalledWith(BENAT)
+    expect(pasos).toEqual([['cambiarContrasena', 'cuenta-de-benat', 'ocho-letras']])
   })
 
   test('contrasena de quien no tiene cuenta: SIN_CUENTA', async () => {
@@ -217,7 +216,6 @@ describe('bloquear y desbloquear', () => {
     const { deps, pasos } = dobles({ personas: [persona(BENAT, 'benat', { activa: false })] })
     expect(await manejar({ tipo: 'desbloquear', id: BENAT }, deps)).toEqual(OK)
     expect(pasos).toEqual([
-      ['activar', BENAT, false],
       ['bloquearCuenta', 'cuenta-de-benat', false],
       ['activar', BENAT, true],
     ])
@@ -225,7 +223,21 @@ describe('bloquear y desbloquear', () => {
     pasos.length = 0
     deps.bloquearCuenta.mockRejectedValue(new Error('caído'))
     expect(await manejar({ tipo: 'desbloquear', id: BENAT }, deps)).toEqual(error(500, 'DESCONOCIDO'))
-    expect(pasos).toEqual([['activar', BENAT, false]])
+    expect(pasos).toEqual([])
+  })
+
+  test('un bloqueo que falló en Auth se puede repetir', async () => {
+    const personas = [persona(BENAT, 'benat')]
+    const { deps, pasos } = dobles({ personas })
+    deps.bloquearCuenta.mockRejectedValueOnce(new Error('caído'))
+    expect(await manejar({ tipo: 'bloquear', id: BENAT }, deps)).toEqual(error(500, 'DESCONOCIDO'))
+    personas[0].activa = false
+    pasos.length = 0
+    expect(await manejar({ tipo: 'bloquear', id: BENAT }, deps)).toEqual(OK)
+    expect(pasos).toEqual([
+      ['activar', BENAT, false],
+      ['bloquearCuenta', 'cuenta-de-benat', true],
+    ])
   })
 
   test('sin cuenta solo cambia la base de datos', async () => {
