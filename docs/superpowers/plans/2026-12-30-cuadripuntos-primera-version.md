@@ -56,7 +56,7 @@ tests/web/      un archivo por pantalla
 
 ---
 
-### Tarea 1: Base de la web, estilo y publicación
+### Task 1: Base de la web, estilo y publicación
 
 **Files:** Create: `package.json`, `vite.config.ts`, `index.html`, `src/main.ts`, `src/App.svelte`, `src/estilos/app.css`,
 `.github/workflows/publicar.yml`, `.env.example`, `tests/web/app.test.ts`. Modify: `.gitignore`, `README.md`
@@ -88,7 +88,7 @@ test('muestra el nombre de la web', () => {
   salen de las variables del repositorio.
 - [ ] **Paso 7:** commit `Base de la web y publicación`.
 
-### Tarea 2: Base de datos, personas y calendario
+### Task 2: Base de datos, personas y calendario
 
 **Files:** Create: `supabase/migrations/20270101000001_base.sql`, `tests/bd/bd.ts`, `tests/bd/base.test.ts`
 
@@ -164,7 +164,7 @@ test('no hay tablas en public y todas las de privado tienen RLS', async () => { 
   `public` (tablas, secuencias y funciones, también a `PUBLIC`). La primera temporada es 2027.
 - [ ] **Paso 5:** `npx vitest run --project bd` → correcto. Commit `Personas y calendario de temporadas`.
 
-### Tarea 3: Entrar y marco de la aplicación
+### Task 3: Entrar y marco de la aplicación
 
 **Files:** Create: `src/lib/*.ts`, `src/componentes/{Marco,CuadroPersona,Estado}.svelte`, `src/pantallas/Entrar.svelte`,
 `tests/web/{entrar,marco,errores}.test.ts`. Modify: `src/App.svelte`
@@ -207,7 +207,7 @@ test('un código desconocido da un mensaje útil', () =>
   desde 900 px. Cuadro con la inicial arriba a la derecha, que lleva a `#/cuenta`.
 - [ ] **Paso 4:** pruebas correctas; revisar a 320, 375 y 1280 px en el navegador. Commit `Entrar y navegación`.
 
-### Tarea 4: Administrar personas y tu cuenta
+### Task 4: Administrar personas y tu cuenta
 
 **Files:** Create: `supabase/functions/admin-usuarios/{index,logica}.ts`, `src/pantallas/{Administracion,Cuenta}.svelte`,
 `tests/web/{logica-admin,administracion,cuenta}.test.ts`. Modify: `20270101000001_base.sql`, `tests/bd/base.test.ts`
@@ -242,7 +242,7 @@ await expect(bd.como('ana').rpc('srv_activar', { p_id: bd.id('dani'), p_activa: 
   «Cerrar sesión»; antes de cambiarla, comprobar la actual volviendo a entrar.
 - [ ] **Paso 4:** pruebas correctas. Commit `Administración de personas`.
 
-### Tarea 5: Actividades y votaciones (reglas)
+### Task 5: Actividades y votaciones (reglas)
 
 **Files:** Create: `supabase/migrations/20270101000002_actividades.sql`, `tests/bd/actividades.test.ts`. Modify:
 `20270101000001_base.sql` (las funciones `srv_*` que cambian quién está activo llaman a `cerrar_propuestas` antes y después)
@@ -288,7 +288,7 @@ await expect(bd.como('ana').rpc('srv_activar', { p_id: bd.id('dani'), p_activa: 
   simples. Toda función pública de esta tarea llama primero a `cerrar_propuestas()`, que bloquea las filas que cierra.
 - [ ] **Paso 3:** pruebas correctas. Commit `Reglas de actividades y votaciones`.
 
-### Tarea 6: Pantallas de actividades
+### Task 6: Pantallas de actividades
 
 **Files:** Create: `src/pantallas/{Actividades,Proponer}.svelte`, `src/componentes/Respuesta.svelte`,
 `tests/web/{actividades,proponer}.test.ts`
@@ -307,7 +307,7 @@ await expect(bd.como('ana').rpc('srv_activar', { p_id: bd.id('dani'), p_activa: 
   cielo, retos lila. Catálogo vacío: «Aún no hay actividades. Propón la primera».
 - [ ] **Paso 3:** pruebas correctas y revisión a 320 y 1280 px. Commit `Pantallas de actividades`.
 
-### Tarea 7: Registros y confirmaciones (reglas)
+### Task 7: Registros y confirmaciones (reglas)
 
 **Files:** Create: `supabase/migrations/20270101000003_registros.sql`, `tests/bd/registros.test.ts`
 
@@ -357,7 +357,7 @@ await expect(bd.como('ana').rpc('srv_activar', { p_id: bd.id('dani'), p_activa: 
   año)`. Convertir la violación del índice único en `YA_CUENTA`.
 - [ ] **Paso 3:** pruebas correctas. Commit `Reglas de registros y confirmaciones`.
 
-### Tarea 8: Registrar y «Lo que has apuntado»
+### Task 8: Registrar y «Lo que has apuntado»
 
 **Files:** Create: `src/pantallas/{Registrar,MisRegistros}.svelte`, `src/lib/fechas.ts`,
 `tests/web/{registrar,mis-registros,fechas}.test.ts`
@@ -387,7 +387,7 @@ test('la lista muestra el valor de cada registro y ninguna suma', …)
   estuviste») y las acciones que permita `editable`. Borrar se puede deshacer durante 6 segundos antes de enviarse.
 - [ ] **Paso 4:** pruebas correctas y revisión a 320 y 1280 px. Commit `Registrar y corregir`.
 
-### Tarea 9: Inicio, pistas y Temporadas
+### Task 9: Inicio, pistas y Temporadas
 
 **Files:** Create: `supabase/migrations/20270101000004_pistas.sql`, `src/pantallas/{Inicio,Temporadas}.svelte`,
 `src/componentes/{CuentaAtras,TableroAnio,DiezCuadros}.svelte`, `tests/bd/pistas.test.ts`, `tests/web/inicio.test.ts`
@@ -421,7 +421,7 @@ test('ninguna función expuesta devuelve totales', …)      // recorre todas la
 - [ ] **Paso 5:** pruebas correctas. Comparar con la opción C de `.superpowers/bocetos/estilo-v1.html` a 375 px y revisar a
   320 y 1280 px. Commit `Inicio y pistas`.
 
-### Tarea 10: Copia de seguridad
+### Task 10: Copia de seguridad
 
 **Files:** Create: `supabase/migrations/20270101000005_copia.sql`, `tests/bd/copia.test.ts`. Modify: `Administracion.svelte`,
 `README.md`
@@ -438,7 +438,7 @@ base vacía: error `NO_VACIA`)
 - [ ] **Paso 3:** explicar en `README.md` cómo restaurar: migraciones, `privado.restaurar`, vincular al administrador y «Dar
   acceso» al resto con contraseñas nuevas. Commit `Copia de seguridad`.
 
-### Tarea 11: Puesta en marcha
+### Task 11: Puesta en marcha
 
 **Files:** Create: `scripts/comprobar-secreto.mjs`. Modify: `README.md`, `CLAUDE.md`
 
