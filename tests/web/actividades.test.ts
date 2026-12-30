@@ -202,17 +202,114 @@ describe('votaciones abiertas', () => {
     expect(await screen.findByText('Quien la propuso ha retirado «Ruta de monte».')).toBeInTheDocument()
   })
 
-  test('quien propone puede retirar la propuesta', async () => {
-    abiertas = [votacion({ mi_voto: true, es_mia: true })]
-    acciones.retirar_propuesta = () => {
+  describe('retirar la propuesta, en dos pasos', () => {
+    beforeEach(() => {
+      abiertas = [votacion({ mi_voto: true, es_mia: true })]
+      acciones.retirar_propuesta = () => {
+        abiertas = []
+        return respuesta(null)
+      }
+    })
+
+    const abrir = async () => {
+      const opener = await boton('Retirar propuesta')
+      await fireEvent.click(opener)
+      return { opener, paso: screen.getByRole('form', { name: 'Retirar la propuesta de Ruta de monte' }) }
+    }
+    const confirmar = (paso: HTMLElement) => within(paso).getByRole('button', { name: /Retirar propuesta|Enviando/ })
+
+    test('el primer toque solo abre el paso, con el foco dentro', async () => {
+      render(App)
+      const { opener, paso } = await abrir()
+      expect(llamadas('retirar_propuesta')).toEqual([])
+      expect(opener).toHaveAttribute('aria-expanded', 'true')
+      expect(paso.contains(document.activeElement)).toBe(true)
+      await fireEvent.click(opener)
+      expect(llamadas('retirar_propuesta')).toEqual([])
+    })
+
+    // Lo que puede moverse o cambiar está debajo: así nada de esto acaba donde estaban los botones de responder.
+    test('abre y confirma por encima de la pregunta y sus respuestas', async () => {
+      render(App)
+      const { opener, paso } = await abrir()
+      const pregunta = screen.getByRole('article')
+      expect(opener.compareDocumentPosition(paso)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(paso.compareDocumentPosition(pregunta)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+
+    test.each([
+      [{ han_votado: 5 }, 'Se perderán los 5 votos.'],
+      [{ han_votado: 1, mi_voto: null }, 'Se perderá el voto que lleva.'],
+      [{ han_votado: 1 }, 'Solo has votado tú: se perderá tu voto.'],
+      [{ han_votado: 0, mi_voto: null }, 'Todavía no hay votos.'],
+    ])('dice lo que se pierde: %o', async (extra, texto) => {
+      abiertas = [votacion({ mi_voto: true, es_mia: true, ...extra })]
+      render(App)
+      expect((await abrir()).paso).toHaveTextContent(texto)
+    })
+
+    test('confirmar retira una sola vez, aunque se toque dos veces', async () => {
+      let contestar = (_: unknown) => {}
+      acciones.retirar_propuesta = () => new Promise((resolver) => (contestar = resolver))
+      render(App)
+      const { paso } = await abrir()
+      await fireEvent.click(confirmar(paso))
+      await fireEvent.click(confirmar(paso))
+      expect(llamadas('retirar_propuesta')).toEqual([{ p_propuesta: 'p1' }])
       abiertas = []
+      contestar(respuesta(null))
+      expect(await screen.findByText('Propuesta retirada.')).toHaveFocus()
+      expect(screen.getByText('No hay votaciones abiertas.')).toBeInTheDocument()
+    })
+
+    test.each(['Cancelar', 'Escape'])('%s lo cierra sin cambiar nada y devuelve el foco', async (como) => {
+      render(App)
+      const { opener, paso } = await abrir()
+      if (como === 'Escape') await fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      else await fireEvent.click(within(paso).getByRole('button', { name: 'Cancelar' }))
+      await vi.waitFor(() => expect(opener).toHaveFocus())
+      expect(screen.queryByRole('form')).not.toBeInTheDocument()
+      expect(opener).toHaveAttribute('aria-expanded', 'false')
+      expect(llamadas('retirar_propuesta')).toEqual([])
+    })
+
+    test('si falla, el paso sigue abierto con el error', async () => {
+      acciones.retirar_propuesta = () => fallo('TypeError: Failed to fetch', 0)
+      render(App)
+      const { paso } = await abrir()
+      await fireEvent.click(confirmar(paso))
+      expect(await within(paso).findByRole('alert')).toHaveTextContent('No hay conexión.')
+      expect(confirmar(paso)).toHaveAttribute('aria-disabled', 'false')
+    })
+
+    test('si otra votación se cierra, el paso abierto no se queda bajo el dedo', async () => {
+      abiertas = [votacion({ id: 'p2', nombre: 'Mus', han_votado: 7 }), votacion({ mi_voto: true, es_mia: true })]
+      acciones.votar = () => {
+        abiertas = [abiertas[1]]
+        return respuesta(null)
+      }
+      render(App)
+      await abrir()
+      const mus = within(screen.getByRole('article', { name: '¿Añadimos Mus?' }))
+      await fireEvent.click(mus.getByRole('button', { name: 'Sí' }))
+      await vi.waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument())
+      expect(llamadas('retirar_propuesta')).toEqual([])
+    })
+  })
+
+  // Si el aviso de arriba se quitara al responder, todo lo de abajo subiría bajo el dedo.
+  test('responder no quita el aviso de arriba', async () => {
+    abiertas = [votacion({ han_votado: 7 }), votacion({ id: 'p2', nombre: 'Mus' })]
+    acciones.votar = ({ p_propuesta, p_si }) => {
+      abiertas = [votacion({ id: 'p2', nombre: 'Mus', mi_voto: p_propuesta === 'p2' ? p_si : null })]
+      ultimas = [cerrada()]
       return respuesta(null)
     }
     render(App)
-    await fireEvent.click(await boton('Retirar propuesta'))
-    expect(await screen.findByText('Propuesta retirada.')).toBeInTheDocument()
-    expect(llamadas('retirar_propuesta')).toEqual([{ p_propuesta: 'p1' }])
-    expect(screen.getByText('No hay votaciones abiertas.')).toBeInTheDocument()
+    await fireEvent.click((await tarjeta()).getByRole('button', { name: 'Sí' }))
+    const aviso = await screen.findByText(/«Ruta de monte»: aprobada/)
+    await fireEvent.click(screen.getByRole('button', { name: 'No' }))
+    expect(aviso).toBeInTheDocument()
   })
 })
 

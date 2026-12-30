@@ -34,7 +34,10 @@
   let puntos = $state<number | null>(null)
   let enviando = $state(false)
   let errorDeFormulario = $state<string | null>(null)
-  let errorDeRetirar = $state<{ id: string; texto: string } | null>(null)
+  /** La propuesta propia cuyo paso de retirada está abierto. */
+  let retirando = $state<string | null>(null)
+  let errorDeRetirar = $state<string | null>(null)
+  let abridorDeRetirada: HTMLElement | null = null
   let abridor: HTMLElement | null = null
   let peticiones = 0
   let ultimaCarga: Promise<Datos | null>
@@ -69,6 +72,8 @@
         llamar<Resultado[]>('ultimas_votaciones'),
       ])
       if (esta !== peticiones) return ultimaCarga
+      // Si desaparece una tarjeta, lo de debajo sube: que no quede un botón de confirmar donde se acaba de tocar.
+      if (datos?.votaciones.some((v) => !votaciones.some((n) => n.id === v.id))) retirando = null
       datos = { hoy: temporada.hoy, anio: temporada.anio, votaciones, catalogo, ultimas }
       return datos
     } catch (fallo) {
@@ -116,8 +121,8 @@
     }
   }
 
+  // El aviso de arriba no se quita al responder: todo lo de abajo subiría bajo el dedo.
   async function votar(votacion: Votacion, si: boolean | null) {
-    aviso = ''
     try {
       await llamar('votar', { p_propuesta: votacion.id, p_si: si })
     } catch (fallo) {
@@ -127,21 +132,60 @@
     await recargarYContar(votacion, 'Se ha cerrado la votación.')
   }
 
-  async function retirarPropuesta(votacion: Votacion) {
+  /** Primer paso: no cambia nada. Se abre debajo del botón que lo pide, así que confirmar no aparece bajo el dedo. */
+  async function abrirRetirada(evento: Event, votacion: Votacion) {
+    if (enviando || retirando === votacion.id) return
+    const boton = evento.currentTarget as HTMLElement
+    abridorDeRetirada = boton
+    retirando = votacion.id
+    errorDeRetirar = null
+    await tick()
+    const paso = document.getElementById(`retirar-${votacion.id}`)
+    // Si no se ve entero (la barra tapa abajo), la tarjeta sube al principio, salvo que con eso el botón de confirmar
+    // acabara donde se acaba de tocar.
+    if (paso && paso.getBoundingClientRect().bottom > innerHeight - 96) {
+      const dedo = boton.getBoundingClientRect()
+      const antes = scrollY
+      boton.closest('li')?.scrollIntoView?.()
+      const confirmar = paso.querySelector('[type=submit]')!.getBoundingClientRect()
+      if (confirmar.top < dedo.bottom && confirmar.bottom > dedo.top) scrollTo(scrollX, antes)
+    }
+    paso?.querySelector('p')?.focus({ preventScroll: true })
+  }
+
+  async function cancelarRetirada() {
+    if (enviando) return
+    retirando = null
+    await tick()
+    abridorDeRetirada?.focus()
+  }
+
+  function conEscape(evento: KeyboardEvent) {
+    if (evento.key === 'Escape' && retirando) void cancelarRetirada()
+  }
+
+  async function retirarPropuesta(evento: SubmitEvent, votacion: Votacion) {
+    evento.preventDefault()
     if (enviando) return
     enviando = true
-    aviso = ''
     errorDeRetirar = null
     try {
       await llamar('retirar_propuesta', { p_propuesta: votacion.id })
+      retirando = null
       await cargar()
       await avisar('Propuesta retirada.')
     } catch (fallo) {
-      errorDeRetirar = { id: votacion.id, texto: mensaje(fallo) }
+      errorDeRetirar = mensaje(fallo)
       await explicar(votacion, fallo)
     } finally {
       enviando = false
     }
+  }
+
+  function loQueSePierde(v: Votacion) {
+    if (v.han_votado === 0) return 'Todavía no hay votos.'
+    if (v.han_votado > 1) return `Se perderán los ${v.han_votado} votos.`
+    return v.mi_voto === null ? 'Se perderá el voto que lleva.' : 'Solo has votado tú: se perderá tu voto.'
   }
 
   function abrir(evento: Event, tipo: 'cambio' | 'retirada', id: string) {
@@ -227,9 +271,38 @@
       <ul>
         {#each datos.votaciones as v (v.id)}
           <li class="votacion">
-            <p class="franja" style:background={categoria(v.categoria).color}>
-              {categoria(v.categoria).nombre} · {TIPOS_DE_PROPUESTA[v.tipo]}
-            </p>
+            <!-- Retirar va arriba: nada de lo que cambia al responder puede dejarlo donde estaban las respuestas. -->
+            <div class="franja" style:background={categoria(v.categoria).color}>
+              <p>{categoria(v.categoria).nombre} · {TIPOS_DE_PROPUESTA[v.tipo]}</p>
+              {#if v.es_mia}
+                <button
+                  type="button"
+                  class="boton"
+                  aria-expanded={retirando === v.id}
+                  onclick={(e) => abrirRetirada(e, v)}
+                  onkeydown={conEscape}>Retirar propuesta</button
+                >
+              {/if}
+            </div>
+            {#if retirando === v.id}
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape, desde cualquiera de sus botones) -->
+              <form
+                id="retirar-{v.id}"
+                class="formulario paso"
+                aria-label="Retirar la propuesta de {v.nombre}"
+                onsubmit={(e) => retirarPropuesta(e, v)}
+                onkeydown={conEscape}
+              >
+                <p class="nota" tabindex="-1">Se borrará la propuesta. {loQueSePierde(v)} No se puede deshacer.</p>
+                {#if errorDeRetirar}<p class="mensaje mensaje-error" role="alert">{errorDeRetirar}</p>{/if}
+                <div class="botones">
+                  <button type="submit" class="boton boton-principal" aria-disabled={enviando}>
+                    {enviando ? 'Enviando…' : 'Retirar propuesta'}
+                  </button>
+                  <button type="button" class="boton" onclick={cancelarRetirada}>Cancelar</button>
+                </div>
+              </form>
+            {/if}
             <div class="cuerpo">
               <Respuesta
                 titulo={pregunta(v)}
@@ -238,14 +311,6 @@
                 respuesta={v.mi_voto}
                 responder={(si) => votar(v, si)}
               />
-              {#if v.es_mia}
-                <button type="button" class="boton retirar" aria-disabled={enviando} onclick={() => retirarPropuesta(v)}>
-                  Retirar propuesta
-                </button>
-              {/if}
-              {#if errorDeRetirar?.id === v.id}
-                <p class="mensaje mensaje-error" role="alert">{errorDeRetirar.texto}</p>
-              {/if}
             </div>
           </li>
         {/each}
@@ -397,18 +462,35 @@
     border-top: 2px solid var(--tinta);
   }
 
+  /* Si la tarjeta de arriba encoge al deshacer, el botón de retirar de esta no llega donde estaba «Deshacer». */
   .votacion + .votacion {
-    margin-top: 16px;
+    margin-top: 32px;
+  }
+
+  div.franja {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .paso {
+    padding: 16px;
+    border-top: 2px solid var(--tinta);
+  }
+
+  /* A la vista, los botones van primero: así confirmar queda pegado al de arriba y no llega donde estaban las
+     respuestas, que van debajo de la pregunta. Se sigue leyendo antes lo que se pierde. */
+  .paso .botones {
+    order: -1;
+    margin-bottom: 8px;
   }
 
   .nombre {
     font-size: 1.125rem;
     font-weight: 700;
     line-height: 1.25;
-  }
-
-  .retirar {
-    justify-self: start;
   }
 
   .enlace {
