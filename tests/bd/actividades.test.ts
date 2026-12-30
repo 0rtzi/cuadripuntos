@@ -234,7 +234,8 @@ describe('nombres', () => {
     await ir('2028-01-01T00:00:00+01:00')
     const nueva = await crearActividad({ p_puntos: 7 })
     expect(nueva).not.toBe(vieja)
-    expect(await catalogo()).toMatchObject([{ id: nueva, puntos: 7 }])
+    // Hasta el destape siguen las dos: la vieja, solo para lo que falte de diciembre.
+    expect(await catalogo()).toMatchObject([{ id: nueva, puntos: 7 }, { id: vieja, puntos: 5 }])
     expect(await puntos(vieja, 2027)).toBe(5)
   })
 
@@ -354,14 +355,30 @@ describe('desde cuándo se aplica', () => {
     expect(await puntos(actividad, 2029)).toBe(8)
   })
 
-  test('una retirada deja la actividad disponible hasta fin de año', async () => {
+  test('una actividad retirada sigue en el catálogo hasta el destape, para poder registrar diciembre', async () => {
     const actividad = await crearActividad()
+    // En enero solo sirve para diciembre, así que enseña lo que valía entonces y no el cambio que ya no llegó a usarse.
+    await aprobar(await cambiar(actividad, 8))
     await aprobar(await retirar(actividad))
-    await ir('2027-12-31T23:59:59+01:00')
-    expect(await catalogo()).toMatchObject([{ id: actividad, retirada_desde: 2028 }])
-    await ir('2028-01-01T00:00:00+01:00')
+    for (const momento of ['2027-12-31T23:59:59+01:00', '2028-01-01T00:00:00+01:00', '2028-01-05T23:59:59+01:00']) {
+      await ir(momento)
+      expect(await catalogo(), momento).toMatchObject([{ id: actividad, retirada_desde: 2028, puntos: 5 }])
+    }
+    await ir('2028-01-06T00:00:00+01:00')
     expect(await catalogo()).toEqual([])
     expect(await puntos(actividad, 2027)).toBe(5)
+  })
+
+  test('el margen de enero solo recupera lo retirado ese mismo año, y en 2027 nada', async () => {
+    await ir('2026-12-01T12:00:00+01:00')
+    await aprobar(await retirar(await crearActividad()))
+    await ir('2027-01-03T12:00:00+01:00')
+    // Lo retirado desde 2027 no se puede registrar nunca: diciembre de 2026 no es de ninguna temporada.
+    expect(await catalogo()).toEqual([])
+    const cena = await crearActividad({ p_nombre: 'Cena' })
+    await aprobar(await retirar(cena))
+    await ir('2029-01-03T12:00:00+01:00')
+    expect(await catalogo()).toEqual([])
   })
 
   test('lo rechazado no cambia nada', async () => {
@@ -514,6 +531,21 @@ describe('corregir erratas', () => {
       await expect(corregir(actividad, nombre, categoria)).rejects.toThrow('DATOS_NO_VALIDOS')
     expect(await catalogo()).toMatchObject([{ nombre: 'Pádel', categoria: 'deporte' }])
   })
+})
+
+test('a quien bloquean mientras espera su turno no se le deja pasar', async () => {
+  // Con una sola conexión no se puede esperar de verdad: el bloqueo llega justo cuando se obtiene el cerrojo.
+  const propuesta = await proponer()
+  await bd.sql(`create or replace function privado.cerrar_propuestas() returns void language sql set search_path = ''
+    as 'update privado.persona set activa = false'`)
+  const llamadas: [string, object?][] = [
+    ['proponer_alta', { ...PADEL, p_nombre: 'Otra' }], ['proponer_cambio', { p_actividad: NADIE, p_puntos: 1 }],
+    ['proponer_retirada', { p_actividad: NADIE }], ['retirar_propuesta', { p_propuesta: propuesta }],
+    ['votar', { p_propuesta: propuesta, p_si: true }], ['votaciones_abiertas'], ['catalogo'], ['ultimas_votaciones'],
+    ['admin_corregir_actividad', { p_id: NADIE, p_nombre: 'X', p_categoria: 'retos' }],
+  ]
+  for (const [funcion, args] of llamadas)
+    await expect(bd.como('ana').rpc(funcion, args as Record<string, unknown>), funcion).rejects.toThrow('SIN_ACCESO')
 })
 
 test('sin haber entrado no se llama a nada, y nadie lee las tablas', async () => {

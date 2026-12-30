@@ -15,12 +15,19 @@ as $$
     '([aeiou])[\u0300-\u036f]+', '\1', 'g'), NFC)
 $$;
 
+-- Lo que admite cada dato, igual en el catálogo que en las propuestas.
+create domain privado.nombre_actividad as text check (char_length(value) between 1 and 40);
+create domain privado.categoria_actividad as text
+  check (value in ('deporte', 'comida', 'planes', 'viajes', 'retos'));
+create domain privado.tipo_actividad as text check (value in ('compartida', 'individual'));
+create domain privado.puntos_actividad as int check (value between 1 and 10);
+
 create table privado.actividad (
   id uuid primary key default gen_random_uuid(),
-  nombre text not null check (char_length(nombre) between 1 and 40),
+  nombre privado.nombre_actividad not null,
   clave text not null check (clave = privado.clave(nombre)),
-  categoria text not null check (categoria in ('deporte', 'comida', 'planes', 'viajes', 'retos')),
-  tipo text not null check (tipo in ('compartida', 'individual')),
+  categoria privado.categoria_actividad not null,
+  tipo privado.tipo_actividad not null,
   aprobada_el date not null,
   -- Primer año en que ya no se puede registrar.
   retirada_desde int
@@ -34,7 +41,7 @@ create table privado.valor (
   actividad_id uuid not null references privado.actividad,
   -- Primer año en que se aplica.
   anio int not null,
-  puntos int not null check (puntos between 1 and 10),
+  puntos privado.puntos_actividad not null,
   primary key (actividad_id, anio)
 );
 alter table privado.valor enable row level security;
@@ -48,10 +55,10 @@ create table privado.propuesta (
   -- La que se quiere cambiar o retirar; en un alta, la que se creó al aprobarla.
   actividad_id uuid references privado.actividad,
   -- Datos del alta. Los puntos, también los del cambio.
-  nombre text check (char_length(nombre) between 1 and 40),
-  categoria text check (categoria in ('deporte', 'comida', 'planes', 'viajes', 'retos')),
-  tipo_actividad text check (tipo_actividad in ('compartida', 'individual')),
-  puntos int check (puntos between 1 and 10),
+  nombre privado.nombre_actividad,
+  categoria privado.categoria_actividad,
+  tipo_actividad privado.tipo_actividad,
+  puntos privado.puntos_actividad,
   -- El resultado se escribe una vez, al cerrar, y no se recalcula.
   cerrada_el timestamptz,
   aprobada boolean,
@@ -86,6 +93,11 @@ as $$ select extract(year from momento at time zone 'Europe/Madrid')::int $$;
 create function privado.temporada_de(momento timestamptz) returns int
 language sql stable set search_path = ''
 as $$ select greatest(privado.anio_de(momento), 2027) $$;
+
+-- ¿Se puede registrar todavía en ese año una actividad con esa fecha de retirada?
+create function privado.vigente(retirada_desde int, anio int) returns boolean
+language sql immutable set search_path = ''
+as $$ select retirada_desde is null or retirada_desde > anio $$;
 
 -- Lo que vale una actividad en un año: el último valor fijado hasta entonces.
 create function privado.puntos(actividad uuid, anio int) returns int
@@ -158,7 +170,7 @@ as $$
   select exists (
     select from privado.actividad a
     where a.clave = privado.clave(nombre_ocupado.nombre) and a.id is distinct from salvo
-      and (a.retirada_desde is null or a.retirada_desde > privado.anio_de(privado.ahora()))
+      and privado.vigente(a.retirada_desde, privado.anio_de(privado.ahora()))
   ) or exists (
     select from privado.propuesta p
     where p.cerrada_el is null and privado.clave(p.nombre) = privado.clave(nombre_ocupado.nombre)
@@ -171,9 +183,12 @@ create function privado.exigir_puntos(puntos int) returns void
 language plpgsql immutable set search_path = ''
 as $$
 begin
-  if puntos is null or puntos not between 1 and 10 then
+  if puntos::privado.puntos_actividad is null then
     raise exception using message = 'PUNTOS_NO_VALIDOS';
   end if;
+exception
+  when check_violation then
+    raise exception using message = 'PUNTOS_NO_VALIDOS';
 end $$;
 
 create function privado.exigir_proponible(p_actividad uuid) returns void
@@ -219,8 +234,9 @@ begin
   return propuesta;
 end $$;
 
--- Funciones expuestas. Todas ponen al día las votaciones antes de hacer nada. Si acaban en error, ese cierre se deshace
--- con lo demás y lo repite, con la misma fecha, la siguiente llamada.
+-- Funciones expuestas. Todas ponen al día las votaciones antes de hacer nada y, como eso puede esperar al cerrojo,
+-- comprueban después otra vez a quien llama: pueden haberle bloqueado entretanto. Si acaban en error, ese cierre se
+-- deshace con lo demás y lo repite, con la misma fecha, la siguiente llamada.
 
 create function public.proponer_alta(p_nombre text, p_categoria text, p_tipo text, p_puntos int) returns uuid
 language plpgsql security definer set search_path = ''
@@ -229,6 +245,7 @@ declare
   yo uuid := privado.yo();
 begin
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   perform privado.exigir_puntos(p_puntos);
   if privado.nombre_ocupado(p_nombre) then
     raise exception using message = 'NOMBRE_REPETIDO';
@@ -243,6 +260,7 @@ declare
   yo uuid := privado.yo();
 begin
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   perform privado.exigir_proponible(p_actividad);
   perform privado.exigir_puntos(p_puntos);
   -- Se compara con el valor que tendrá el año que viene, que es el que sustituiría.
@@ -259,6 +277,7 @@ declare
   yo uuid := privado.yo();
 begin
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   perform privado.exigir_proponible(p_actividad);
   return privado.abrir_propuesta(yo, 'retirada', p_actividad, null);
 end $$;
@@ -272,6 +291,7 @@ declare
   p privado.propuesta;
 begin
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   select * into p from privado.propuesta where id = p_propuesta;
   if not found then
     raise exception using message = 'NO_EXISTE';
@@ -292,6 +312,7 @@ declare
   cierre timestamptz;
 begin
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   select cerrada_el into cierre from privado.propuesta where id = p_propuesta;
   if not found then
     raise exception using message = 'NO_EXISTE';
@@ -315,6 +336,7 @@ declare
   yo uuid := privado.yo();
 begin
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
       'id', p.id,
@@ -341,28 +363,33 @@ begin
   );
 end $$;
 
--- Las actividades que se pueden registrar este año, también las que se retiran el próximo 1 de enero.
+-- Las actividades que se pueden registrar. Las que se retiran un 1 de enero siguen hasta el destape, porque aún se
+-- puede registrar diciembre: con su «retirada_desde» y con lo que valían entonces.
 create function public.catalogo() returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  ahora timestamptz := privado.ahora();
+  temporada int := privado.temporada_de(privado.ahora());
+  -- El primer año que admite registros.
+  abierto int := case when temporada > 2027 and not privado.destapado(temporada - 1)
+    then temporada - 1 else temporada end;
 begin
   perform privado.yo();
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
       'id', id,
       'nombre', nombre,
       'categoria', categoria,
       'tipo', tipo,
-      'puntos', privado.puntos(id, privado.temporada_de(ahora)),
-      'puntos_proximo_anio', privado.puntos(id, privado.temporada_de(ahora) + 1),
+      'puntos', privado.puntos(id, least(temporada, retirada_desde - 1)),
+      'puntos_proximo_anio', privado.puntos(id, temporada + 1),
       'retirada_desde', retirada_desde,
       'aprobada_el', aprobada_el
-    ) order by clave), '[]')
+    ) order by clave, retirada_desde nulls first), '[]')
     from privado.actividad
-    where retirada_desde is null or retirada_desde > privado.anio_de(ahora)
+    where privado.vigente(retirada_desde, abierto)
   );
 end $$;
 
@@ -372,6 +399,7 @@ as $$
 begin
   perform privado.yo();
   perform privado.cerrar_propuestas();
+  perform privado.yo();
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
       'nombre', nombre, 'tipo', tipo, 'aprobada', aprobada, 'si', votos_si, 'no', votos_no, 'cerrada_el', cerrada_el
@@ -394,12 +422,13 @@ declare
 begin
   perform privado.exigir_admin();
   perform privado.cerrar_propuestas();
+  perform privado.exigir_admin();
   select retirada_desde into retirada from privado.actividad where id = p_id;
   if not found then
     raise exception using message = 'NO_EXISTE';
   end if;
   -- Una ya retirada no ocupa nombre, así que tampoco choca con las vigentes.
-  if (retirada is null or retirada > privado.anio_de(privado.ahora())) and privado.nombre_ocupado(p_nombre, p_id) then
+  if privado.vigente(retirada, privado.anio_de(privado.ahora())) and privado.nombre_ocupado(p_nombre, p_id) then
     raise exception using message = 'NOMBRE_REPETIDO';
   end if;
   begin
