@@ -12,7 +12,7 @@
   import { categoria, enPuntos } from '../lib/categorias'
   import { ErrorApp, mensajeDe } from '../lib/errores'
   import { fechaLarga, nombreDelMes } from '../lib/fechas'
-  import { crearPausa } from '../lib/pausa'
+  import { crearPausa, crearPausaDeLista } from '../lib/pausa.svelte'
   import { recontar } from '../lib/pendientes.svelte'
   import { ruta } from '../lib/ruta.svelte'
   import { sesion } from '../lib/sesion.svelte'
@@ -54,8 +54,14 @@
   let montada = true
   let peticiones = 0
   let ultimaCarga: Promise<Datos | null>
-  /** Para lo que cambia datos, cada vez que las tarjetas se mueven. «Deshacer» no la mira: hay que llegar a tiempo. */
-  const pausa = crearPausa()
+  const tarjetaDe = (r: { id: string }) => `registro-${r.id}`
+  /** Para lo que cambia datos. «Deshacer» no la mira: hay que llegar a tiempo. */
+  const pausa = crearPausaDeLista(() =>
+    (datos?.registros ?? []).map((r) => ({
+      id: tarjetaDe(r),
+      botones: [r.mi_estado, r.editable, borrados[r.id], ampliando === r.id],
+    })),
+  )
 
   const comoError = (fallo: unknown) => (fallo instanceof ErrorApp ? fallo : new ErrorApp('DESCONOCIDO'))
 
@@ -74,9 +80,7 @@
 
   async function pedir(esta: number): Promise<Datos | null> {
     cargando = datos === null
-    errorDeCarga = null
-    // Al empezar puede quitarse un error de arriba; al acabar cambian las tarjetas o aparece otro.
-    pausa.empezar()
+    if (errorDeCarga) void pausa.cambiar(() => (errorDeCarga = null), pausa.todas())
     try {
       const [temporada, personas] = await Promise.all([
         llamar<Temporada>('estado_temporada'),
@@ -85,25 +89,27 @@
       const visto = anioPedido === temporada.margen_anio ? anioPedido : temporada.anio
       const registros = await llamar<Registro[]>('mis_registros', { p_anio: visto })
       if (esta !== peticiones) return ultimaCarga
-      datos = {
-        ...temporada,
-        visto,
-        registros,
-        personas: personas
-          .filter((p) => p.id !== sesion.perfil?.id)
-          .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+      const poner = () => {
+        datos = {
+          ...temporada,
+          visto,
+          registros,
+          personas: personas
+            .filter((p) => p.id !== sesion.perfil?.id)
+            .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+        }
+        guardados = {}
       }
-      guardados = {}
+      // Sin lista a la vista no había nada que tocar.
+      if (!datos) poner()
+      else await pausa.cambiar(poner, datos.margen_anio !== temporada.margen_anio ? pausa.todas() : [])
       return datos
     } catch (fallo) {
       if (esta !== peticiones) return ultimaCarga
-      errorDeCarga = comoError(fallo).mensaje
+      void pausa.cambiar(() => (errorDeCarga = comoError(fallo).mensaje), pausa.todas())
       return null
     } finally {
-      if (esta === peticiones) {
-        cargando = false
-        pausa.empezar()
-      }
+      if (esta === peticiones) cargando = false
     }
   }
 
@@ -135,6 +141,7 @@
   function verAnio(anio: number) {
     if (enviando || anio === datos?.visto) return
     interrumpir()
+    pausa.empezar()
     ampliando = null
     aviso = null
     anioPedido = anio
@@ -142,9 +149,14 @@
     void cargar()
   }
 
+  // El error va al final de su tarjeta: al ponerlo o quitarlo solo se mueven las de debajo.
   function fallar(id: string, texto: string) {
-    if (montada) fallos[id] = texto
-    else alVolver.fallos[id] = texto
+    if (!montada) alVolver.fallos[id] = texto
+    else void pausa.cambiar(() => (fallos[id] = texto), pausa.despuesDe(tarjetaDe({ id })))
+  }
+
+  function quitarFallo(id: string) {
+    if (fallos[id]) void pausa.cambiar(() => delete fallos[id], pausa.despuesDe(tarjetaDe({ id })))
   }
 
   /**
@@ -168,7 +180,8 @@
       await avisar(`${r.nombre}, ${fechaLarga(r.fecha)}. ${texto}`, true)
     } else {
       fallar(r.id, texto)
-      pausa.empezar()
+      // Sus botones vuelven a estar como antes: que un doble toque no lo repita.
+      pausa.empezar([tarjetaDe(r)])
     }
   }
 
@@ -177,16 +190,18 @@
     if (await cargar()) return
     const actual = datos?.registros.find((a) => a.id === r.id)
     if (!actual) return
-    cambio(actual)
-    guardados[r.id] = texto
+    await pausa.cambiar(() => {
+      cambio(actual)
+      guardados[r.id] = texto
+    })
   }
 
   // Responder.
 
   async function responder(r: Registro, estuve: boolean) {
-    if (enviando || pausa.activa()) return
+    if (enviando || pausa.activa(tarjetaDe(r))) return
     enviando = r.id
-    delete fallos[r.id]
+    quitarFallo(r.id)
     try {
       // La actividad y la fecha son las que se están viendo: si ya son otras, el servidor lo rechaza.
       await llamar('responder', { p_registro: r.id, p_estuve: estuve, p_actividad: r.actividad, p_fecha: r.fecha })
@@ -208,31 +223,29 @@
 
   async function ampliar(r: Registro) {
     if (enviando) return
-    ampliando = r.id
+    quitarFallo(r.id)
     nuevas = []
-    delete fallos[r.id]
-    pausa.empezar()
+    void pausa.cambiar(() => (ampliando = r.id), pausa.desde(tarjetaDe(r)))
     await enfocar(r.id, 'input')
   }
 
   async function dejarDeAmpliar(r: Registro) {
     if (enviando) return
-    ampliando = null
-    delete fallos[r.id]
-    pausa.empezar()
+    quitarFallo(r.id)
+    void pausa.cambiar(() => (ampliando = null), pausa.desde(tarjetaDe(r)))
     await enfocar(r.id, '[data-accion=ampliar]')
   }
 
   async function anadir(evento: SubmitEvent, r: Registro) {
     evento.preventDefault()
-    if (enviando || pausa.activa()) return
+    if (enviando || pausa.activa(tarjetaDe(r))) return
     const con = quienesFaltan(r).filter((p) => nuevas.includes(p.id))
     if (con.length === 0) return fallar(r.id, 'Elige a alguien.')
     enviando = r.id
-    delete fallos[r.id]
+    quitarFallo(r.id)
     try {
       await llamar('anadir_personas', { p_registro: r.id, p_con: con.map((p) => p.id) })
-      ampliando = null
+      void pausa.cambiar(() => (ampliando = null), pausa.desde(tarjetaDe(r)))
       await recargarTrasGuardar(r, `has añadido a ${enumerar(con.map((p) => p.nombre))}`, (actual) => {
         actual.personas.push(...con.map(({ id, nombre }) => ({ id, nombre, estado: 'sin_responder' as const })))
       })
@@ -247,8 +260,8 @@
   // Borrar: no se envía nada hasta que pasan los 6 segundos con la lista a la vista. Si se sale antes, no se borra.
 
   async function borrar(r: Registro) {
-    if (enviando || pausa.activa()) return
-    delete fallos[r.id]
+    if (enviando || pausa.activa(tarjetaDe(r))) return
+    quitarFallo(r.id)
     const dobleToque = crearPausa()
     dobleToque.empezar()
     relojes.set(r.id, { reloj: setTimeout(() => void enviarBorrado(r), ESPERA), dobleToque })
@@ -266,9 +279,13 @@
 
   /** Cambia la fase de un borrado, y con ella la altura de su tarjeta. Sin fase, vuelve a estar como siempre. */
   function pasarA(id: string, fase?: 'esperando' | 'enviando' | 'hecho') {
-    if (fase) borrados[id] = fase
-    else delete borrados[id]
-    pausa.empezar()
+    void pausa.cambiar(
+      () => {
+        if (fase) borrados[id] = fase
+        else delete borrados[id]
+      },
+      pausa.desde(tarjetaDe({ id })),
+    )
   }
 
   function pararReloj(id: string) {
@@ -337,7 +354,7 @@
     type="button"
     class={['boton', { 'boton-principal': principal }]}
     data-accion={nombre}
-    aria-disabled={enviando !== null}
+    aria-disabled={enviando !== null || (nombre !== 'ampliar' && pausa.activa(tarjetaDe(r)))}
     aria-describedby="registro-{r.id}-cual"
     onclick={hacer}>{texto}</button
   >
@@ -403,6 +420,7 @@
                     <button
                       type="button"
                       class="boton"
+                      aria-disabled={relojes.get(r.id)?.dobleToque.activa() ?? false}
                       aria-describedby="registro-{r.id}-cual"
                       onclick={() => noBorrar(r)}>Deshacer</button
                     >
@@ -425,7 +443,11 @@
                     <form class="formulario" aria-label="Añadir a alguien a {r.nombre}" onsubmit={(e) => anadir(e, r)}>
                       <SelectorPersonas titulo="¿Quién más estuvo?" personas={quienesFaltan(r)} bind:elegidas={nuevas} />
                       <div class="botones">
-                        <button type="submit" class="boton boton-principal" aria-disabled={enviando !== null}>
+                        <button
+                          type="submit"
+                          class="boton boton-principal"
+                          aria-disabled={enviando !== null || pausa.activa(tarjetaDe(r))}
+                        >
                           {enviando === r.id ? 'Enviando…' : 'Añadir'}
                         </button>
                         <button

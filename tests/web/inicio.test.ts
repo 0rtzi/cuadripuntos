@@ -237,9 +237,64 @@ describe('te toca', () => {
   test('un doble toque no deshace lo contestado', async () => {
     const t = await abrir()
     await pulsar(t, 'Estuve')
-    await vi.waitFor(() => expect(t.getByRole('button', { name: 'Deshacer' })).toHaveAttribute('aria-disabled', 'false'))
+    await vi.waitFor(() => expect(numero()).toBe('1'))
+    // Ya está guardado, pero aún no hace caso, y se nota.
+    expect(t.getByRole('button', { name: 'Deshacer' })).toHaveAttribute('aria-disabled', 'true')
     await pulsar(t, 'Deshacer')
     expect(llamadas('responder')).toHaveLength(1)
+    await reposar()
+    expect(t.getByRole('button', { name: 'Deshacer' })).toHaveAttribute('aria-disabled', 'false')
+  })
+
+  test('dos votos seguidos con mala conexión se envían los dos', async () => {
+    quedadas = []
+    votaciones = [votacion(), votacion({ id: 'p2', nombre: 'Mus', creada_en: '2027-06-11T10:00:00+00:00' })]
+    acciones.votar = async ({ p_propuesta }) => {
+      await new Promise((resolver) => setTimeout(resolver, 700))
+      votaciones = votaciones.map((v) => (v.id === p_propuesta ? { ...v, mi_voto: true, han_votado: 5 } : v))
+      return respuesta(null)
+    }
+    const ruta = await abrir(RUTA)
+    const mus = await tarjeta('¿Añadimos Mus?')
+    await pulsar(ruta, 'Sí')
+    await vi.waitFor(() => expect(numero()).toBe('1'))
+    await vi.waitFor(() => expect(ruta.getByText(/Han votado 5 de 8/)).toBeInTheDocument())
+    // El recuento ha cambiado, pero nada se ha movido.
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mus.getByRole('button', { name: 'Sí' })).toHaveAttribute('aria-disabled', 'false')
+    await pulsar(mus, 'Sí')
+    await vi.waitFor(() => expect(llamadas('votar').map((v) => v.p_propuesta)).toEqual(['p1', 'p2']))
+  })
+
+  test('al contestar, las de debajo se mueven y lo enseñan; las de encima, no', async () => {
+    votaciones = [votacion(), votacion({ id: 'p2', nombre: 'Mus', creada_en: '2027-06-13T10:00:00+00:00' })]
+    const tenis = await abrir()
+    const ruta = await tarjeta(RUTA)
+    const mus = await tarjeta('¿Añadimos Mus?')
+    await pulsar(tenis, 'Estuve')
+    expect(ruta.getByRole('button', { name: 'Sí' })).toHaveAttribute('aria-disabled', 'false')
+    expect(mus.getByRole('button', { name: 'Sí' })).toHaveAttribute('aria-disabled', 'true')
+    await pulsar(mus, 'Sí')
+    expect(llamadas('votar')).toEqual([])
+    await reposar()
+    expect(mus.getByRole('button', { name: 'Sí' })).toHaveAttribute('aria-disabled', 'false')
+  })
+
+  test('una carga de antes de contestar que llega después se descarta', async () => {
+    const t = await abrir()
+    const tardias: ((valor: unknown) => void)[] = []
+    acciones.pendientes = () => new Promise((resolver) => tardias.push(resolver))
+    await volver()
+    await vi.waitFor(() => expect(tardias).toHaveLength(1))
+    delete acciones.pendientes
+    await pulsar(t, 'Estuve')
+    await vi.waitFor(() => expect(numero()).toBe('1'))
+    // Lo que había antes de la respuesta, con la quedada todavía sin contestar.
+    tardias[0](respuesta([quedada()]))
+    await reposar()
+    expect(t.getByRole('status')).toHaveTextContent('✓ Estuve')
+    expect(t.getByRole('button', { name: 'Deshacer' })).toBeInTheDocument()
+    expect(numero()).toBe('1')
   })
 
   test('si al volver a la pestaña cambian las tarjetas, el toque que iba a otra no cuenta', async () => {
@@ -248,9 +303,11 @@ describe('te toca', () => {
     await volver()
     await vi.waitFor(() => expect(titulos()).toEqual(['Tenis con Beñat']))
     const t = await tarjeta()
+    expect(t.getByRole('button', { name: 'Estuve' })).toHaveAttribute('aria-disabled', 'true')
     await pulsar(t, 'Estuve')
     expect(llamadas('responder')).toEqual([])
     await reposar()
+    expect(t.getByRole('button', { name: 'Estuve' })).toHaveAttribute('aria-disabled', 'false')
     await pulsar(t, 'Estuve')
     expect(llamadas('responder')).toHaveLength(1)
   })

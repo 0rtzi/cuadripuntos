@@ -10,7 +10,7 @@
   import { llamar } from '../lib/api'
   import { ErrorApp } from '../lib/errores'
   import { fechaLarga, nombreDelMes } from '../lib/fechas'
-  import { crearPausa } from '../lib/pausa'
+  import { crearPausaDeLista } from '../lib/pausa.svelte'
   import { pedirPendientes, recontar } from '../lib/pendientes.svelte'
   import { conMayuscula, enumerar } from '../lib/textos'
   import type { Pendiente, Persona, Pistas, Resultado, Temporada, Votacion } from '../lib/tipos'
@@ -46,8 +46,10 @@
   let montada = true
   let peticiones = 0
   let ultimaCarga: Promise<void>
-  /** Cada vez que las tarjetas pueden haberse movido. */
-  const pausa = crearPausa()
+  // La actividad y la fecha también cuentan: nadie debe confirmar algo que no ha llegado a ver.
+  const pausa = crearPausaDeLista(() =>
+    tarjetas.map((t) => ({ id: t.id, botones: [t.respuesta, t.cierre, t.quedada?.actividad, t.quedada?.fecha] })),
+  )
 
   const comoError = (fallo: unknown) => (fallo instanceof ErrorApp ? fallo : new ErrorApp('DESCONOCIDO'))
 
@@ -62,10 +64,7 @@
 
   async function pedir(esta: number): Promise<void> {
     cargando = datos === null
-    if (errorDeCarga) {
-      errorDeCarga = null
-      pausa.empezar()
-    }
+    if (errorDeCarga) void pausa.cambiar(() => (errorDeCarga = null), pausa.todas())
     try {
       const [temporada, personas, { quedadas, votaciones }] = await Promise.all([
         llamar<Temporada>('estado_temporada'),
@@ -78,15 +77,18 @@
       )
       const ultimas = hayCerradas ? await llamar<Resultado[]>('ultimas_votaciones') : []
       if (esta !== peticiones) return ultimaCarga
-      const antes = JSON.stringify([datos?.temporada, tarjetas])
       personas.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
-      datos = { temporada, personas, pistas }
-      tarjetas = juntar(quedadas, votaciones, ultimas)
-      if (JSON.stringify([temporada, tarjetas]) !== antes) pausa.empezar()
+      const poner = () => {
+        datos = { temporada, personas, pistas }
+        tarjetas = juntar(quedadas, votaciones, ultimas)
+      }
+      // La primera vez no había nada que tocar.
+      if (!datos) return poner()
+      const cambiaElAviso = datos.temporada.margen_anio !== temporada.margen_anio
+      await pausa.cambiar(poner, cambiaElAviso ? pausa.todas() : [])
     } catch (fallo) {
       if (esta !== peticiones) return ultimaCarga
-      errorDeCarga = comoError(fallo).mensaje
-      pausa.empezar()
+      void pausa.cambiar(() => (errorDeCarga = comoError(fallo).mensaje), pausa.todas())
     } finally {
       if (esta === peticiones) cargando = false
     }
@@ -124,7 +126,8 @@
   }
 
   async function responder(t: Tarjeta, valor: boolean | null) {
-    pausa.empezar()
+    // Con la respuesta la tarjeta crece o encoge, y las de debajo se mueven.
+    pausa.empezar(pausa.desde(t.id))
     t.enviando = true
     try {
       if (t.votacion) await llamar('votar', { p_propuesta: t.votacion.id, p_si: valor })
@@ -158,7 +161,7 @@
     if (t.cierre) void cargar()
     // La tarjeta pasa a enseñar cómo ha quedado; el error dice que ha cambiado.
     if (codigo === 'HA_CAMBIADO') await cargar()
-    pausa.empezar()
+    pausa.empezar(pausa.desde(t.id))
     return codigo === 'YA_CUENTA' ? Object.assign(new ErrorApp(codigo), { mensaje: YA_CUENTA }) : fallo
   }
 
@@ -204,14 +207,14 @@
           {:else}
             <ul class="tarjetas">
               {#each tarjetas as t (t.id)}
-                <li>
+                <li id={t.id}>
                   <Respuesta
                     titulo={titulo(t)}
                     detalle={detalleDe(t, datos.temporada.hoy)}
                     opciones={t.votacion ? OPCIONES_DE_VOTO : OPCIONES_DE_QUEDADA}
                     respuesta={t.respuesta}
                     cierre={t.cierre}
-                    pausada={pausa.activa}
+                    pausada={() => pausa.activa(t.id)}
                     responder={(valor) => responder(t, valor)}
                   />
                 </li>

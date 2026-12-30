@@ -19,7 +19,7 @@
     respuesta?: boolean | null
     /** Por qué ya no se puede contestar ni deshacer. Sustituye a los botones. */
     cierre?: string | null
-    /** Mientras diga que sí, los toques no cuentan: iban dirigidos a lo que había antes en ese sitio. */
+    /** Mientras diga que sí, los toques no cuentan, porque iban a lo que había antes en ese sitio, y los botones lo enseñan. */
     pausada?: () => boolean
     /** Con null se quita la respuesta. Si falla, lanza. */
     responder: (valor: boolean | null) => Promise<void>
@@ -32,6 +32,7 @@
   let enVuelo = $state<{ valor: boolean | null } | null>(null)
   const dada = $derived(enVuelo ? enVuelo.valor : guardada)
   const enviando = $derived(enVuelo !== null)
+  const inactiva = $derived(enviando || pausada())
   let error = $state<string | null>(null)
   let quitada = $state(false)
   let raiz = $state<HTMLElement>()
@@ -48,7 +49,7 @@
   }
 
   async function enviar(valor: boolean | null) {
-    if (enviando || pausada()) return
+    if (inactiva) return
     error = null
     const antes = dada
     enVuelo = { valor }
@@ -90,7 +91,7 @@
     <button
       type="button"
       class="boton deshacer"
-      aria-disabled={enviando}
+      aria-disabled={inactiva}
       aria-describedby="{id}-titulo"
       onclick={() => enviar(null)}>Deshacer</button
     >
@@ -101,7 +102,7 @@
           type="button"
           class={['boton', { 'boton-principal': opcion.valor }]}
           data-valor={opcion.valor}
-          aria-disabled={enviando}
+          aria-disabled={inactiva}
           aria-describedby="{id}-titulo"
           onclick={() => enviar(opcion.valor)}>{opcion.texto}</button
         >

@@ -7,7 +7,7 @@
   import { categoria } from '../lib/categorias'
   import { ErrorApp, mensajeDe } from '../lib/errores'
   import { anioDe, ayer, fechaLarga } from '../lib/fechas'
-  import { crearPausa } from '../lib/pausa'
+  import { crearPausa } from '../lib/pausa.svelte'
   import { recontar } from '../lib/pendientes.svelte'
   import { ir, ruta } from '../lib/ruta.svelte'
   import { sesion } from '../lib/sesion.svelte'

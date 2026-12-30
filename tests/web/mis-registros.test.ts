@@ -193,6 +193,49 @@ describe('qué se puede hacer con cada registro', () => {
     expect(mus.getByRole('button', { name: 'No estuve' })).toHaveAttribute('aria-disabled', 'false')
   })
 
+  describe('dos respuestas seguidas', () => {
+    beforeEach(() => {
+      registros[2027] = [
+        ajeno('r1', { mi_estado: 'sin_responder' }),
+        ajeno('r2', { nombre: 'Mus', mi_estado: 'sin_responder' }),
+      ]
+      acciones.responder = async ({ p_registro }) => {
+        await new Promise((resolver) => setTimeout(resolver, 700))
+        registros[2027] = registros[2027].map((r) => (r.id === p_registro ? { ...r, mi_estado: 'confirmada' } : r))
+        return respuesta(null)
+      }
+    })
+
+    test('con mala conexión se envían las dos', async () => {
+      const tenis = await abrir()
+      const mus = await fila('Mus')
+      await pulsar(tenis, 'Estuve')
+      await vi.waitFor(() => expect(tenis.queryByRole('button', { name: 'Estuve' })).not.toBeInTheDocument())
+      await vi.advanceTimersByTimeAsync(300)
+      expect(mus.getByRole('button', { name: 'Estuve' })).toHaveAttribute('aria-disabled', 'false')
+      await pulsar(mus, 'Estuve')
+      await vi.waitFor(() => expect(llamadas('responder').map((r) => r.p_registro)).toEqual(['r1', 'r2']))
+    })
+
+    // Con letra grande, dos botones ocupan dos filas y uno, una.
+    test('si la primera mueve a la segunda, el toque desviado no cuenta y el botón lo enseña', async () => {
+      const tenis = await abrir()
+      const mus = await fila('Mus')
+      const tarjetaDeMus = screen.getByRole('listitem', { name: 'Mus' })
+      vi.spyOn(tarjetaDeMus, 'getBoundingClientRect').mockImplementation(() =>
+        DOMRect.fromRect({ y: tenis.queryByRole('button', { name: 'Estuve' }) ? 300 : 250 }),
+      )
+      await pulsar(tenis, 'Estuve')
+      await vi.waitFor(() => expect(tenis.queryByRole('button', { name: 'Estuve' })).not.toBeInTheDocument())
+      await vi.advanceTimersByTimeAsync(300)
+      expect(mus.getByRole('button', { name: 'Estuve' })).toHaveAttribute('aria-disabled', 'true')
+      await pulsar(mus, 'Estuve')
+      expect(llamadas('responder')).toHaveLength(1)
+      await reposar()
+      expect(mus.getByRole('button', { name: 'Estuve' })).toHaveAttribute('aria-disabled', 'false')
+    })
+  })
+
   test('una respuesta guardada no parece perdida si falla la recarga, y no se inventa si puntúa', async () => {
     registros[2027] = [ajeno('r1', { mi_estado: 'sin_responder' })]
     acciones.responder = () => {
@@ -250,10 +293,12 @@ describe('borrar', () => {
   test('«Deshacer» lo deja como estaba, y un doble toque no lo vuelve a borrar', async () => {
     const f = await abrir()
     await pulsar(f, 'Borrar')
-    // El segundo toque de «Borrar» no lo deshace.
+    // El segundo toque de «Borrar» no lo deshace, y se nota.
+    expect(f.getByRole('button', { name: 'Deshacer' })).toHaveAttribute('aria-disabled', 'true')
     await pulsar(f, 'Deshacer')
     expect(f.getByRole('button', { name: 'Deshacer' })).toBeInTheDocument()
     await reposar()
+    expect(f.getByRole('button', { name: 'Deshacer' })).toHaveAttribute('aria-disabled', 'false')
     await pulsar(f, 'Deshacer')
     await pulsar(f, 'Borrar')
     expect(f.getByRole('button', { name: 'Borrar' })).toHaveFocus()
@@ -358,6 +403,7 @@ describe('borrar', () => {
     await pulsar(tenis, 'Borrar')
     await vi.advanceTimersByTimeAsync(6_010)
     expect(tenis.getByText('Borrando…')).toBeInTheDocument()
+    expect(mus.getByRole('button', { name: 'No estuve' })).toHaveAttribute('aria-disabled', 'true')
     await pulsar(mus, 'No estuve')
     // Vuelven los botones de la tarjeta y la recarga tarda: otro cambio de sitio.
     await reposar()
