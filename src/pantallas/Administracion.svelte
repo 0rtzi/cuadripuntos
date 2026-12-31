@@ -361,7 +361,10 @@
     <h2 class="titular">Copia de seguridad</h2>
     <p>Es lo único que permite recuperar los datos si se pierden. Descarga una al mes.</p>
     <p id="copia-aviso">
-      <strong>El archivo contiene los registros de todo el mundo. Si lo abres, te estropeas la sorpresa.</strong>
+      <strong>
+        El archivo contiene los registros de todo el mundo y lo que ha votado cada uno. Si lo abres, te estropeas la
+        sorpresa.
+      </strong>
     </p>
     <button
       type="button"

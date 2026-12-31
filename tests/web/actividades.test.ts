@@ -84,7 +84,7 @@ describe('votaciones abiertas', () => {
     ]
     render(App)
     expect(await screen.findByRole('article', { name: '¿Cambiamos Tenis a 8 puntos?' })).toHaveTextContent(
-      'Pasaría de 5 a 8 puntos.',
+      'Pasaría de 5 a 8 puntos. Se aplicaría desde el 1 de enero siguiente al cierre de la votación.',
     )
     expect(screen.getByRole('article', { name: '¿Retiramos Cena?' })).toHaveTextContent('La propones tú.')
   })
@@ -398,8 +398,19 @@ describe('catálogo', () => {
     expect(screen.queryByText('Mus')).not.toBeInTheDocument()
   })
 
+  test('vacío y con votaciones abiertas, manda a votarlas', async () => {
+    catalogo = []
+    abiertas = [votacion()]
+    render(App)
+    expect(
+      await screen.findByText('Aún no hay actividades aprobadas. Vota las que están abiertas o propón otra.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Propón la primera/)).not.toBeInTheDocument()
+  })
+
   test('vacío', async () => {
     catalogo = []
+    abiertas = []
     render(App)
     expect(await screen.findByText('Aún no hay actividades. Propón la primera')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Proponer actividad' })).toHaveAttribute('href', '#/proponer')
@@ -409,7 +420,7 @@ describe('catálogo', () => {
     render(App)
     await fireEvent.click(await boton('Cambiar puntos de Tenis'))
     const formulario = within(screen.getByRole('form', { name: 'Cambiar los puntos de Tenis' }))
-    expect(formulario.getByText(/a partir del próximo 1 de enero/)).toBeInTheDocument()
+    expect(formulario.getByText(/desde el 1 de enero siguiente al cierre de la votación/)).toBeInTheDocument()
     await fireEvent.click(formulario.getByRole('radio', { name: '8' }))
     await fireEvent.click(formulario.getByRole('button', { name: 'Proponer cambio' }))
     expect(await screen.findByText(/Propuesta abierta/)).toBeInTheDocument()
@@ -422,7 +433,7 @@ describe('catálogo', () => {
     render(App)
     await fireEvent.click(await boton('Retirar Tenis'))
     const formulario = within(screen.getByRole('form', { name: 'Retirar Tenis' }))
-    expect(formulario.getByText(/a partir del próximo 1 de enero/)).toBeInTheDocument()
+    expect(formulario.getByText(/desde el 1 de enero siguiente al cierre de la votación/)).toBeInTheDocument()
     await fireEvent.click(formulario.getByRole('button', { name: 'Proponer retirada' }))
     expect(await formulario.findByRole('alert')).toHaveTextContent('Ya hay una votación abierta')
     expect(llamadas('proponer_retirada')).toEqual([{ p_actividad: 'a1' }])

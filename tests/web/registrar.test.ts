@@ -42,6 +42,8 @@ beforeEach(() => {
       personas_activas: personas,
       mis_registros: registros[args?.p_anio] ?? [],
       pendientes: [],
+      votaciones_abiertas: [],
+      ultimas_votaciones: [],
       registrar: { id: 'nuevo', falta: ['Beñat'] },
     }
     return respuesta(datos[funcion] ?? null)
@@ -153,6 +155,9 @@ describe('registrar', () => {
     await reposar()
     await enviar('Deshacer')
     expect(await screen.findByRole('alert')).toHaveTextContent(/ya lo ha confirmado/)
+    // Ya no falta que confirme nadie.
+    expect(screen.getByText('Apuntado.')).toBeInTheDocument()
+    expect(screen.queryByText(/Falta que confirme/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Deshecho/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Deshacer' })).not.toBeInTheDocument()
   })
@@ -162,7 +167,9 @@ describe('registrar', () => {
     render(App)
     await tenisConBenat()
     await enviar()
-    expect(await screen.findByRole('alert')).toHaveTextContent('No hay conexión')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No hay conexión, así que puede que ya esté apuntado. Vuelve a intentarlo: no se duplicará.',
+    )
     expect(screen.getByRole('radio', { name: 'Tenis' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Beñat' })).toBeChecked()
     expect(screen.getByRole('button', { name: 'Registrar' })).toHaveAttribute('aria-disabled', 'false')
@@ -181,6 +188,173 @@ describe('registrar', () => {
     await vi.waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Beñat' })).not.toBeInTheDocument())
     expect(screen.getByRole('checkbox', { name: 'Carla' })).toBeChecked()
   })
+})
+
+describe('empezar otro registro', () => {
+  const enLaBarra = (opciones = {}) =>
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Registrar' }), opciones)
+  /** Lo que tarda el navegador en avisar de que ha cambiado la dirección. */
+  const avisoDeDireccion = () => new Promise((seguir) => setTimeout(seguir, 50))
+
+  test('con «Apuntado» en pantalla, «Registrar» de la barra trae el formulario en blanco', async () => {
+    render(App)
+    await tenisConBenat()
+    await enviar()
+    await screen.findByText(/^Apuntado/)
+    await reposar()
+    await enLaBarra()
+    expect(await screen.findByRole('radio', { name: 'Tenis' })).not.toBeChecked()
+    expect(screen.queryByText(/^Apuntado/)).not.toBeInTheDocument()
+    expect(llamadas('borrar_registro')).toEqual([])
+  })
+
+  test('abrir «Registrar» en otra pestaña no toca esta', async () => {
+    render(App)
+    await tenisConBenat()
+    await enviar()
+    await screen.findByText(/^Apuntado/)
+    await reposar()
+    await enLaBarra({ ctrlKey: true })
+    expect(screen.getByText(/^Apuntado/)).toBeInTheDocument()
+  })
+
+  test.each([
+    ['«Apuntar otra cosa»', () => enviar('Apuntar otra cosa')],
+    ['«Registrar» de la barra', () => enLaBarra()],
+  ])('%s no vuelve a elegir la actividad con la que se llegó', async (_, empezar) => {
+    ir('#/registrar?actividad=padel')
+    render(App)
+    expect(await screen.findByRole('radio', { name: 'Pádel' })).toBeChecked()
+    await con('Beñat')
+    await enviar()
+    await screen.findByText(/^Apuntado/)
+    await reposar()
+    await empezar()
+    expect(await screen.findByRole('radio', { name: 'Pádel' })).not.toBeChecked()
+    await avisoDeDireccion()
+    expect(screen.getByRole('radio', { name: 'Pádel' })).not.toBeChecked()
+  })
+
+  test('si la primera carga falla, al reintentar sigue eligiéndola', async () => {
+    let fallos = 1
+    acciones.catalogo = () =>
+      fallos-- > 0 ? { data: null, error: { message: 'Failed to fetch' }, status: 0 } : respuesta(catalogo)
+    ir('#/registrar?actividad=padel')
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }))
+    expect(await screen.findByRole('radio', { name: 'Pádel' })).toBeChecked()
+  })
+
+  test.each(['#/registrar', '#/registrar?actividad=tenis'])(
+    'un formulario a medias en %s no se borra al tocar «Registrar» en la barra',
+    async (direccion) => {
+      ir(direccion)
+      render(App)
+      await tenisConBenat()
+      await elegir(/^Ayer/)
+      await enLaBarra()
+      await avisoDeDireccion()
+      expect(screen.getByText('Tenis con Beñat, domingo 13 de junio.')).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Beñat' })).toBeChecked()
+    },
+  )
+
+  test('tocar la barra mientras se envía, o justo al acabar, ni pierde ni repite nada', async () => {
+    let contestar = (_: unknown) => {}
+    acciones.registrar = () => new Promise((resolver) => (contestar = resolver))
+    ir('#/registrar?actividad=tenis')
+    render(App)
+    await tenisConBenat()
+    await enviar()
+    await enLaBarra()
+    await avisoDeDireccion()
+    expect(screen.getByRole('button', { name: 'Enviando…' })).toBeInTheDocument()
+    contestar(respuesta({ id: 'nuevo', falta: ['Beñat'] }))
+    await screen.findByText('Apuntado. Falta que confirme Beñat.')
+    // Este toque iba dirigido a lo que había antes.
+    await enLaBarra()
+    expect(screen.getByText('Apuntado. Falta que confirme Beñat.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Deshacer' })).toBeInTheDocument()
+    expect(llamadas('registrar')).toHaveLength(1)
+  })
+
+  test('tocar la barra mientras se deshace tampoco', async () => {
+    let contestar = (_: unknown) => {}
+    acciones.borrar_registro = () => new Promise((resolver) => (contestar = resolver))
+    render(App)
+    await tenisConBenat()
+    await enviar()
+    await screen.findByRole('button', { name: 'Deshacer' })
+    await reposar()
+    await enviar('Deshacer')
+    await enLaBarra()
+    contestar(respuesta(null))
+    expect(await screen.findByText('Deshecho: no se ha apuntado nada.')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Tenis' })).toBeChecked()
+  })
+
+  test('«atrás» lleva a la pantalla de la que se venía', async () => {
+    ir('#/actividades')
+    ir('#/registrar?actividad=padel')
+    render(App)
+    await screen.findByRole('radio', { name: 'Pádel' })
+    await enLaBarra()
+    await avisoDeDireccion()
+    history.back()
+    expect(await screen.findByRole('heading', { name: 'Actividades' })).toBeInTheDocument()
+    expect(location.hash).toBe('#/actividades')
+  })
+})
+
+describe('sin actividades aprobadas', () => {
+  const abierta = { id: 'p1', tipo: 'alta', nombre: 'Mus', mi_voto: null }
+  beforeEach(() => {
+    catalogo = []
+  })
+
+  test('con votaciones abiertas, lleva a votarlas', async () => {
+    acciones.votaciones_abiertas = () => respuesta([abierta])
+    render(App)
+    expect(
+      await screen.findByText(
+        'Aún no hay actividades aprobadas. Vota las que están abiertas o propón otra. Cuando se aprueben podrás apuntar también lo que ya hayas hecho en 2027.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Ir a Actividades' })).toHaveAttribute('href', '#/actividades')
+    expect(screen.queryByText(/la primera/)).not.toBeInTheDocument()
+  })
+
+  test('después de 2027 no promete apuntar lo ya hecho', async () => {
+    temporada = { hoy: '2028-06-14', anio: 2028, margen_anio: null }
+    acciones.votaciones_abiertas = () => respuesta([abierta])
+    render(App)
+    expect(
+      await screen.findByText('Aún no hay actividades aprobadas. Vota las que están abiertas o propón otra.'),
+    ).toBeInTheDocument()
+  })
+
+  test('sin votaciones abiertas no manda a votar', async () => {
+    render(App)
+    expect(await screen.findByText(/^Aún no hay actividades aprobadas\. Propón la primera\./)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Proponer la primera' })).toHaveAttribute('href', '#/proponer')
+    expect(within(screen.getByRole('main')).queryByText(/[Vv]ota/)).not.toBeInTheDocument()
+  })
+
+  test('si no se sabe si hay votaciones, no afirma nada de ellas', async () => {
+    acciones.votaciones_abiertas = () => ({ data: null, error: { message: 'Failed to fetch' }, status: 0 })
+    render(App)
+    expect(await screen.findByText(/^Aún no hay actividades aprobadas\./)).not.toHaveTextContent(/abiertas|la primera/)
+    expect(screen.getByRole('link', { name: 'Ir a Actividades' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
+  })
+})
+
+test('que fallen las votaciones no impide registrar', async () => {
+  acciones.votaciones_abiertas = () => ({ data: null, error: { message: 'Failed to fetch' }, status: 0 })
+  render(App)
+  await tenisConBenat()
+  await enviar()
+  expect(await screen.findByText('Apuntado. Falta que confirme Beñat.')).toBeInTheDocument()
 })
 
 describe('YA_PENDIENTE', () => {
@@ -398,6 +572,14 @@ describe('editar', () => {
     expect(await screen.findByRole('checkbox', { name: 'Zoe' })).toBeChecked()
     await enviar('Guardar cambios')
     expect(llamadas('editar_registro')).toEqual([expect.objectContaining({ p_con: ['z'] })])
+  })
+
+  test('si falla la conexión no habla de duplicados', async () => {
+    acciones.editar_registro = () => ({ data: null, error: { message: 'Failed to fetch' }, status: 0 })
+    render(App)
+    await screen.findByRole('radio', { name: 'Tenis' })
+    await enviar('Guardar cambios')
+    expect(await screen.findByRole('alert')).toHaveTextContent('No hay conexión. Lo que has escrito sigue aquí.')
   })
 
   test('avisa de las respuestas que se pierden solo si cambia la actividad o el día', async () => {

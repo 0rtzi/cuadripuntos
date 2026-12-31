@@ -12,7 +12,7 @@
   import { ir, ruta } from '../lib/ruta.svelte'
   import { sesion } from '../lib/sesion.svelte'
   import { enumerar, sinTildes } from '../lib/textos'
-  import type { Actividad, Pendiente, Persona, Registro, Temporada } from '../lib/tipos'
+  import type { Actividad, Pendiente, Persona, Registro, Temporada, Votacion } from '../lib/tipos'
 
   const PRIMERA_TEMPORADA = 2027
   const RECIENTES = 5
@@ -24,14 +24,18 @@
   // Con esto, el registro que se está editando ya no se puede editar.
   const SIN_EDICION = new Set(['YA_CONFIRMADO', 'NO_PARTICIPAS', 'ANIO_CERRADO'])
 
-  // La pantalla se monta de nuevo si cambian.
   const parametros = new URLSearchParams(ruta.consulta)
+  // La pantalla se monta de nuevo si cambia.
   const editar = parametros.get('editar')
+  /** La actividad con la que se llega: se elige al cargar y, desde entonces, ya no cuenta. */
+  let porElegir = parametros.get('actividad')
 
   let temporada = $state<Temporada | null>(null)
   let catalogo = $state<Actividad[]>([])
   let activas = $state<Persona[]>([])
   let recientes = $state<string[]>([])
+  /** Solo se mira si el catálogo está vacío. Null es que no se sabe. */
+  let hayVotaciones = $state<boolean | null>(null)
   let cargando = $state(true)
   let errorDeCarga = $state<string | null>(null)
   /** Por qué no se puede editar lo que se pedía. */
@@ -193,11 +197,14 @@
       if (faltan && anio > PRIMERA_TEMPORADA) {
         registros = [...registros, ...(await llamar<Registro[]>('mis_registros', { p_anio: anio - 1 }))]
       }
+      const votaciones =
+        datos[1].length === 0 ? await llamar<Votacion[]>('votaciones_abiertas').catch(() => null) : null
       if (esta !== peticiones) return
       poner(datos)
       recientes = usadas(registros)
+      hayVotaciones = votaciones && votaciones.length > 0
       if (editar) abrir(registros.find((r) => r.id === editar))
-      else preelegir(parametros.get('actividad'))
+      else preelegir()
     } catch (fallo) {
       if (esta === peticiones) errorDeCarga = comoError(fallo).mensaje
     } finally {
@@ -218,8 +225,10 @@
     }
   }
 
-  function preelegir(id: string | null) {
+  function preelegir() {
+    const id = porElegir
     if (id === null) return
+    porElegir = null
     if (catalogo.some((a) => a.id === id)) inicial = actividadId = id
     else error = 'Esa actividad ya no se puede registrar. Elige otra.'
   }
@@ -239,6 +248,8 @@
   }
 
   onMount(() => {
+    // Sin ella en la dirección, «Registrar» de la barra no cambia de página y «atrás» vuelve a donde se estaba.
+    if (porElegir !== null) history.replaceState(null, '', '#/registrar')
     void cargar()
     return () => {
       montada = false
@@ -285,7 +296,11 @@
       else if (original && SIN_EDICION.has(codigo)) {
         if (montada) volverALaLista(codigo, original.fecha)
       } else {
-        error = mensaje
+        // Al crear, puede haberse perdido solo la respuesta. Repetirlo es seguro: cada actividad cuenta una vez al día.
+        error =
+          codigo === 'SIN_CONEXION' && !original
+            ? 'No hay conexión, así que puede que ya esté apuntado. Vuelve a intentarlo: no se duplicará.'
+            : mensaje
         if (DESFASE.has(codigo)) void actualizar()
       }
     } finally {
@@ -373,7 +388,7 @@
       else if (codigo === 'SIN_CONEXION') error = 'No hay conexión, así que puede que siga apuntado. Vuelve a intentarlo.'
       else {
         error = `No se ha deshecho. ${mensaje}`
-        if (codigo === 'YA_CONFIRMADO' && resultado) resultado = { ...resultado, id: null }
+        if (codigo === 'YA_CONFIRMADO' && resultado) resultado = { texto: 'Apuntado.', id: null }
       }
     } finally {
       enviando = false
@@ -401,13 +416,23 @@
     void cargar()
   }
 
+  /**
+   * «Registrar» de la barra lleva a esta misma dirección, así que el navegador no hace nada. Con un resultado en pantalla,
+   * empieza otro registro; un formulario a medias se queda como está.
+   */
+  function alPulsar(evento: MouseEvent) {
+    const enlace = (evento.target as Element).closest?.('a[href="#/registrar"]')
+    const enOtraPestana = evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey
+    if (enlace && !enOtraPestana && resultado && !editar) otra()
+  }
+
   /** Intro en el buscador del móvil no puede apuntar nada. */
   function sinEnviar(evento: KeyboardEvent) {
     if (evento.key === 'Enter') evento.preventDefault()
   }
 </script>
 
-<svelte:document onvisibilitychange={mirarElDia} />
+<svelte:document onvisibilitychange={mirarElDia} onclick={alPulsar} />
 
 <div class="registrar">
   <div class="encabezado">
@@ -442,8 +467,18 @@
   {:else if hoy < primerDia}
     <p>Aún no se puede apuntar nada. Se empieza el {fechaLarga(primerDia)} de {anioDe(primerDia)}: ve calentando.</p>
   {:else if catalogo.length === 0}
-    <p>Aún no hay actividades que registrar.</p>
-    <a class="boton boton-principal enlace" href="#/proponer">Proponer la primera</a>
+    <p>
+      Aún no hay actividades aprobadas.
+      {#if hayVotaciones}Vota las que están abiertas o propón otra.{:else if hayVotaciones === false}Propón la primera.{/if}
+      {#if temporada?.anio === PRIMERA_TEMPORADA}
+        Cuando se {hayVotaciones === false ? 'apruebe' : 'aprueben'} podrás apuntar también lo que ya hayas hecho en {PRIMERA_TEMPORADA}.
+      {/if}
+    </p>
+    {#if hayVotaciones === false}
+      <a class="boton boton-principal enlace" href="#/proponer">Proponer la primera</a>
+    {:else}
+      <a class="boton boton-principal enlace" href="#/actividades">Ir a Actividades</a>
+    {/if}
   {:else}
     <form
       class="formulario"
@@ -477,9 +512,8 @@
           {/each}
         </div>
         {#if visibles.length === 0}
-          <p class="nota">
-            No hay ninguna actividad así para ese día. <a href="#/proponer">Proponer actividad</a>
-          </p>
+          <p class="nota">No hay ninguna actividad así para ese día.</p>
+          <a class="boton enlace" href="#/proponer">Proponer actividad</a>
         {:else if !sinTildes(busqueda) && !verTodas && primeras.length > 0 && resto.length > 0}
           <button type="button" class="boton todas" onclick={() => (verTodas = true)}>Ver todas las actividades</button>
         {/if}

@@ -39,6 +39,7 @@ test('limita el nombre, explica los tipos y ofrece del 1 al 10', async () => {
   expect(await screen.findByLabelText('Nombre')).toHaveAttribute('maxlength', '40')
   expect(screen.getByRole('radio', { name: /^Compartida/ })).toHaveAccessibleName(/confirma/)
   expect(screen.getByRole('radio', { name: /^Individual/ })).toHaveAccessibleName(/al momento/)
+  expect(screen.getByText(/7 días, o hasta que votéis todos\./)).toBeInTheDocument()
   expect(screen.getByRole('group', { name: 'Puntos' }).querySelectorAll('input[type=radio]')).toHaveLength(10)
 })
 

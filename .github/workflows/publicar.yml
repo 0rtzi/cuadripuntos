@@ -14,6 +14,21 @@ jobs:
   compilar:
     runs-on: ubuntu-latest
     steps:
+      # Sin ellas compilaría igual, y se publicaría una web que no conecta. En una pull request no hacen falta.
+      - name: Comprobar las variables de Supabase
+        if: github.ref == 'refs/heads/main'
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          falta=0
+          for variable in VITE_SUPABASE_URL VITE_SUPABASE_PUBLISHABLE_KEY; do
+            if [ -z "${!variable}" ]; then
+              echo "::error::Falta la variable $variable. Se pone en Settings → Secrets and variables → Actions → Variables; lo explica el README, en «Conecta la web»."
+              falta=1
+            fi
+          done
+          exit $falta
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:

@@ -42,8 +42,9 @@ que copiar se abren en GitHub, y su botón de copiar se lleva el contenido enter
    `supabase/migrations`: pega el contenido, pulsa **Run**, bórralo y sigue con el siguiente. Con
    `…02_actividades.sql` y `…03_registros.sql` puede pedirte confirmación porque ve órdenes de borrar. Es lo esperado:
    acepta, porque ahí solo se definen y no borran nada.
-2. **Cierra el registro.** En la configuración general de **Authentication**, desactiva «Allow new users to sign up» y
-   guarda.
+2. **Cierra el registro y pide contraseñas largas.** En la configuración general de **Authentication**, desactiva «Allow
+   new users to sign up» y guarda. En la misma sección, abre el proveedor **Email**, pon **8** como longitud mínima de la
+   contraseña (viene con menos) y guarda.
 3. **Despliega la función que gestiona las cuentas.** Sin ella no funcionan «Crear persona» ni «Dar acceso».
    1. En **Edge Functions**, pulsa **Deploy a new function → Via Editor**.
    2. Sustituye todo el contenido de `index.ts` por el de `supabase/functions/admin-usuarios/index.ts`.
@@ -52,9 +53,13 @@ que copiar se abren en GitHub, y su botón de copiar se lleva el contenido enter
    4. Como nombre de la función, escribe exactamente `admin-usuarios`.
    5. Si aparece la opción de comprobar el JWT («Verify JWT»), déjala activada, como viene.
    6. Pulsa **Deploy function** y espera a que diga que ha terminado. Suele tardar menos de un minuto.
-4. **Conecta la web.** En GitHub, **Settings → Secrets and variables → Actions → Variables**, pon la dirección del
-   proyecto en `VITE_SUPABASE_URL` y su clave *publicable* (la que empieza por `sb_publishable_`, nunca la secreta) en
-   `VITE_SUPABASE_PUBLISHABLE_KEY`. Después, **Actions → Publicar → Run workflow**, con la rama `main`.
+4. **Conecta la web.** Si estás restaurando una copia, déjalo para cuando lo pida «Restaurarla». En GitHub:
+   1. En **Settings → Secrets and variables → Actions → Variables**, pon la dirección del proyecto en `VITE_SUPABASE_URL`
+      y su clave *publicable* (la que empieza por `sb_publishable_`, nunca la secreta) en
+      `VITE_SUPABASE_PUBLISHABLE_KEY`.
+   2. Solo la primera vez, en **Settings → Pages**, elige **GitHub Actions** como origen («Source»). Sin esto, publicar
+      da error.
+   3. En **Actions → Publicar**, pulsa **Run workflow** con la rama `main`.
 
 ## Primer arranque: quién administra
 
@@ -75,7 +80,9 @@ administra.
    ```
 
    Debe salir una fila con tu usuario y tu nombre. Si no sale ninguna, el usuario no coincide con el correo del paso 1.
-3. Entra en la web y crea a las demás personas en **Administración**.
+3. Entra en la web y crea a las demás personas en **Administración**. **Hazlo antes de que nadie proponga nada, tampoco
+   tú.** Una votación se cierra en cuanto han votado todas las personas que hay: si estás solo, lo que propongas se
+   aprueba al instante. Y lo aprobado no se puede borrar, solo retirar, y eso no se aplica hasta enero.
 
 ## Copia de seguridad
 
@@ -86,7 +93,8 @@ la historia del grupo.**
 
 En la web, **Administración → Descargar copia de seguridad**. Se guarda un archivo `cuadripuntos-AAAA-MM-DD.json`.
 
-- Contiene los registros de todo el mundo: si lo abres, te estropeas la sorpresa. No lleva contraseñas.
+- El archivo contiene los registros de todo el mundo y lo que ha votado cada uno. Si lo abres, te estropeas la sorpresa.
+  No lleva contraseñas.
 - Descarga una al mes y otra antes de cualquier cambio en Supabase, y guárdalas en dos sitios privados. Conserva también
   las antiguas.
 - No la subas a este repositorio, que es público, ni la mandes al grupo.
@@ -98,7 +106,8 @@ Si Supabase solo ha pausado el proyecto, no hace falta: se reactiva desde su pan
 La copia se restaura **en un proyecto nuevo y vacío**; en uno que ya tenga datos se niega. No borres el proyecto anterior
 hasta comprobar que todo está en el nuevo. No hace falta escribir ninguna clave en ningún archivo.
 
-1. **Prepara el proyecto nuevo** con los cuatro pasos de «Preparar un proyecto de Supabase».
+1. **Prepara el proyecto nuevo** con los pasos 1, 2 y 3 de «Preparar un proyecto de Supabase». El 4, conectar la web,
+   todavía no.
 2. **Restaura la copia.** Abre el archivo con un editor de texto sencillo, como el Bloc de notas (no Word), selecciona
    todo y cópialo. En **SQL Editor**, abre una consulta nueva y, por precaución, **ponle nombre antes de pegar nada**
    (por ejemplo, «restaurar»): a las que no lo tienen, Supabase podría ponerles título con una IA y enviarle la copia.
@@ -128,9 +137,11 @@ hasta comprobar que todo está en el nuevo. No hace falta escribir ninguna clave
    select usuario from privado.persona where admin;
    ```
 
-4. **Da acceso al resto.** Entra en la web y, en **Administración**, pulsa **Dar acceso** en cada persona y ponle una
+4. **Conecta la web** al proyecto nuevo, con el paso 4 de «Preparar un proyecto de Supabase», y espera a que termine de
+   publicarse.
+5. **Da acceso al resto.** Entra en la web y, en **Administración**, pulsa **Dar acceso** en cada persona y ponle una
    contraseña nueva. Quien estuviera bloqueado lo sigue estando.
-5. **Borra el rastro.** El editor de Supabase guarda las consultas: borra en su lista las que llevan la copia pegada.
+6. **Borra el rastro.** El editor de Supabase guarda las consultas: borra en su lista las que llevan la copia pegada.
 
 ### Si el archivo no cabe en el editor
 

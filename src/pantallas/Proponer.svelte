@@ -32,7 +32,7 @@
 
 <div class="proponer">
   <h1 class="titular">Proponer actividad</h1>
-  <p>El grupo vota durante 7 días. Tu voto ya cuenta como sí.</p>
+  <p>El grupo vota durante 7 días, o hasta que votéis todos. Tu voto ya cuenta como sí.</p>
 
   <form class="formulario" aria-label="Proponer actividad" onsubmit={proponer}>
     <label for="nombre">Nombre</label>

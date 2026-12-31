@@ -66,8 +66,8 @@
     {:else if ruta.actual === '#/proponer'}
       <Proponer />
     {:else if ruta.actual === '#/registrar'}
-      <!-- De editar un registro a apuntar otro se empieza de cero. -->
-      {#key ruta.consulta}<Registrar />{/key}
+      <!-- De editar un registro a apuntar otro se empieza de cero; con lo demás, lo que haya a medias se queda. -->
+      {#key new URLSearchParams(ruta.consulta).get('editar')}<Registrar />{/key}
     {:else if ruta.actual === '#/mis-registros'}
       <MisRegistros />
     {:else if ruta.actual === '#/administracion' && sesion.perfil.admin}

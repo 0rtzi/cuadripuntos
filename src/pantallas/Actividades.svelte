@@ -307,7 +307,11 @@
     <section aria-labelledby="catalogo">
       <h2 class="titular" id="catalogo">Catálogo</h2>
       {#if vigentes.length === 0}
-        <p class="suelto">Aún no hay actividades. Propón la primera</p>
+        <p class="suelto">
+          {datos.votaciones.length > 0
+            ? 'Aún no hay actividades aprobadas. Vota las que están abiertas o propón otra.'
+            : 'Aún no hay actividades. Propón la primera'}
+        </p>
       {/if}
       {#each grupos as grupo (grupo.id)}
         <h3 class="franja" style:background={grupo.color}>{grupo.nombre}</h3>
@@ -345,8 +349,8 @@
                 >
                   <p class="nota" tabindex="-1" {@attach enfocar}>
                     {abierto.tipo === 'cambio'
-                      ? 'Se vota. Si se aprueba, el nuevo valor se aplica a partir del próximo 1 de enero.'
-                      : 'Se vota. Si se aprueba, deja de poder registrarse a partir del próximo 1 de enero.'}
+                      ? 'Se vota. Si se aprueba, el nuevo valor se aplica desde el 1 de enero siguiente al cierre de la votación.'
+                      : 'Se vota. Si se aprueba, deja de poder registrarse desde el 1 de enero siguiente al cierre de la votación.'}
                   </p>
                   {#if abierto.tipo === 'cambio'}<SelectorPuntos bind:valor={puntos} />{/if}
                   {#if errorDeFormulario}<p class="mensaje mensaje-error" role="alert">{errorDeFormulario}</p>{/if}

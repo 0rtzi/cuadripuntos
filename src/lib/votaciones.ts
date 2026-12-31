@@ -21,7 +21,7 @@ export function detalle(v: Votacion, hoy: string) {
     cambio: `Pasaría de ${v.puntos_antes} a ${enPuntos(v.puntos!)}.`,
     retirada: 'Dejaría de poder registrarse.',
   }[v.tipo]
-  const cuando = v.tipo === 'alta' ? '' : ' Se aplicaría desde el 1 de enero.'
+  const cuando = v.tipo === 'alta' ? '' : ' Se aplicaría desde el 1 de enero siguiente al cierre de la votación.'
   const quien = v.es_mia ? 'La propones tú.' : `La propone ${v.autor}.`
   const ultima =
     v.mi_voto === null && v.han_votado === v.activas - 1

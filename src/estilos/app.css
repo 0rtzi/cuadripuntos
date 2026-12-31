@@ -113,11 +113,6 @@ textarea {
   cursor: default;
 }
 
-/* Bloques de fondo tinta o azul: dentro, el anillo de foco es blanco. */
-.oscuro {
-  --foco: var(--blanco);
-}
-
 :focus-visible {
   outline: 3px solid var(--foco);
   outline-offset: 2px;

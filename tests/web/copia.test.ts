@@ -8,7 +8,8 @@ import { conSesion, fallo, reiniciar, respuesta, supabase, PERFIL } from './supa
 
 vi.mock('../../src/lib/supabase', () => import('./supabase-falso'))
 
-const AVISO = 'El archivo contiene los registros de todo el mundo. Si lo abres, te estropeas la sorpresa.'
+const AVISO =
+  'El archivo contiene los registros de todo el mundo y lo que ha votado cada uno. Si lo abres, te estropeas la sorpresa.'
 const PERSONA = { id: '1', usuario: 'ana', nombre: 'Ana', inicial: 'A', color: '#ff5a38', activa: true, admin: true }
 const COPIA: Copia = {
   version: 1,
