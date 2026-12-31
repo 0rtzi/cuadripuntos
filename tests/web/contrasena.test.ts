@@ -133,7 +133,10 @@ test.each([
   [422, { code: 422, error_code: 'same_password', msg: 'x' }, 'CONTRASENA_IGUAL'],
   [422, { code: 422, error_code: 'weak_password', msg: 'x' }, 'CONTRASENA_DEBIL'],
   [400, { code: 400, msg: 'x' }, 'DESCONOCIDO'],
+  [500, {}, 'DESCONOCIDO'],
+  [502, {}, 'SIN_CONEXION'],
   [503, {}, 'SIN_CONEXION'],
+  [504, {}, 'SIN_CONEXION'],
 ])('si Auth contesta %i %o, la sesión sigue y el fallo es %s', async (estado, cuerpo, codigo) => {
   await entrar('ana', 'x')
   const antes = guardada()

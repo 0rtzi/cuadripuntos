@@ -87,17 +87,22 @@
 
   /**
    * Hace algo con una persona, vuelve a pedir la lista y dice si ha salido bien. Si falla, el formulario sigue como
-   * estaba.
+   * estaba. `hecho` recibe a la persona como ha quedado en la lista, o nada si la lista no ha llegado.
    */
-  async function hacer(id: string | null, accion: () => Promise<unknown>, hecho: string): Promise<boolean> {
+  async function hacer(
+    id: string | null,
+    accion: () => Promise<unknown>,
+    hecho: (persona?: Fila) => string,
+  ): Promise<boolean> {
     if (enviando) return false
     enviando = true
     resultado = null
     try {
       await accion()
-      if (abierto) await cerrar()
-      resultado = { id, texto: hecho, error: false }
       await cargar()
+      if (abierto) await cerrar()
+      const persona = errorDeCarga ? undefined : personas?.find((p) => p.id === id)
+      resultado = { id, texto: hecho(persona), error: false }
       return true
     } catch (fallo) {
       resultado = { id, texto: mensaje(fallo), error: true }
@@ -108,6 +113,15 @@
     } finally {
       enviando = false
     }
+  }
+
+  /** Lo hecho y si con eso ya puede entrar: puede que la hayan bloqueado o cambiado desde otro dispositivo. */
+  const comoQueda = (hecho: string, puede: string) => (persona?: Fila) => {
+    if (!persona) return `${hecho}.`
+    const { nombre, activa, con_acceso } = persona
+    if (!activa) return `${hecho}, pero ${nombre} sigue con el bloqueo y no puede entrar. Pulsa «Desbloquear».`
+    if (!con_acceso) return `${hecho}, pero ${nombre} no tiene cuenta y no puede entrar. Pulsa «Dar acceso».`
+    return `${nombre} ${puede}.`
   }
 
   function enviar(evento: SubmitEvent, persona?: Fila) {
@@ -122,7 +136,7 @@
       void hacer(
         id,
         () => administrar({ tipo: 'crear', usuario, nombre, inicial, color, contrasena }),
-        `${nombre.trim()} ya puede entrar.`,
+        () => `${nombre.trim()} ya puede entrar.`,
       )
     } else if (tipo === 'editar') {
       void hacer(
@@ -132,17 +146,13 @@
           // Mi cuadro de la esquina cambia con mis datos.
           if (id === sesion.perfil?.id) await cargarPerfil()
         },
-        'Cambios guardados.',
+        () => 'Cambios guardados.',
       )
     } else if (persona) {
       void hacer(
         id,
         () => administrar({ tipo: persona.con_acceso ? 'contrasena' : 'dar_acceso', id: persona.id, contrasena }),
-        persona.con_acceso
-          ? 'Contraseña cambiada.'
-          : persona.activa
-            ? `${persona.nombre} ya puede entrar.`
-            : `${persona.nombre} ya tiene cuenta, pero no podrá entrar hasta que pulses «Desbloquear».`,
+        persona.con_acceso ? () => 'Contraseña cambiada.' : comoQueda('Cuenta creada', 'ya puede entrar'),
       )
     }
   }
@@ -151,7 +161,7 @@
     if (enviando) return
     abierto = null
     const { id, nombre } = persona
-    if (await hacer(id, () => administrar({ tipo: 'bloquear', id }), `${nombre} ya no puede entrar.`)) {
+    if (await hacer(id, () => administrar({ tipo: 'bloquear', id }), () => `${nombre} ya no puede entrar.`)) {
       aMedias.delete(id)
     } else if (personas?.some((p) => p.id === id && !p.activa)) {
       aMedias.add(id)
@@ -174,10 +184,8 @@
   async function desbloquear(persona: Fila) {
     if (enviando) return
     abierto = null
-    const { id, nombre } = persona
-    const hecho = persona.con_acceso
-      ? `${nombre} puede volver a entrar.`
-      : `Bloqueo quitado, pero ${nombre} no tiene cuenta y no puede entrar. Pulsa «Dar acceso».`
+    const { id } = persona
+    const hecho = comoQueda('Bloqueo quitado', 'puede volver a entrar')
     if (await hacer(id, () => administrar({ tipo: 'desbloquear', id }), hecho)) aMedias.delete(id)
   }
 

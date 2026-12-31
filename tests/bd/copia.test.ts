@@ -347,6 +347,8 @@ describe('primer arranque', () => {
     expect(await bd.editor(rellenar(delReadme('insert into privado.persona'), DATOS))).toEqual([])
     await restaurar(bd, copia)
     expect(await bd.editor(delReadme('update privado.persona'))).toEqual([])
+    // Para ese caso, el README dice cómo averiguar el usuario.
+    expect(await bd.editor(delReadme('select usuario from'))).toEqual([{ usuario: 'ana' }])
     // Ni vincula a quien no administra.
     await cuentaNueva(bd, 'benat')
     expect(await bd.editor(delReadme('update privado.persona'))).toEqual([])

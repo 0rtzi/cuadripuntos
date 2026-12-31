@@ -237,9 +237,10 @@ describe('acciones', () => {
     render(App)
     await fireEvent.click(await boton('Dar acceso a Eva'))
     await escribir('Contraseña nueva', 'ocho-letras')
+    listaNueva((p) => (p.id === '4' ? { activa: false, con_acceso: true } : {}))
     await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
     expect(
-      await screen.findByText('Eva ya tiene cuenta, pero no podrá entrar hasta que pulses «Desbloquear».'),
+      await screen.findByText('Cuenta creada, pero Eva sigue con el bloqueo y no puede entrar. Pulsa «Desbloquear».'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/ya puede entrar/)).not.toBeInTheDocument()
   })
@@ -247,15 +248,74 @@ describe('acciones', () => {
   test('desbloquear a alguien sin cuenta no dice que puede volver a entrar', async () => {
     listaNueva((p) => (p.id === '4' ? { activa: false } : {}))
     render(App)
-    await fireEvent.click(await boton('Desbloquear a Eva'))
+    const desbloquear = await boton('Desbloquear a Eva')
+    listaNueva(() => ({}))
+    await fireEvent.click(desbloquear)
     expect(
       await screen.findByText('Bloqueo quitado, pero Eva no tiene cuenta y no puede entrar. Pulsa «Dar acceso».'),
     ).toBeInTheDocument()
   })
 
+  describe('lo que se dice al acabar sale de la lista recién pedida', () => {
+    async function darAcceso() {
+      await fireEvent.click(await boton('Dar acceso a Eva'))
+      await escribir('Contraseña nueva', 'ocho-letras')
+      await fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    }
+    const sinLista = () =>
+      supabase.rpc.mockImplementation(async (funcion: string) =>
+        funcion === 'mi_perfil' ? respuesta({ ...PERFIL, admin: true }) : fallo('TypeError: Failed to fetch', 0),
+      )
+
+    test('dar acceso a quien han bloqueado entretanto desde otro dispositivo', async () => {
+      render(App)
+      await boton('Dar acceso a Eva')
+      listaNueva((p) => (p.id === '4' ? { con_acceso: true, activa: false } : {}))
+      await darAcceso()
+      expect(
+        await screen.findByText('Cuenta creada, pero Eva sigue con el bloqueo y no puede entrar. Pulsa «Desbloquear».'),
+      ).toBeInTheDocument()
+      expect(filaDe('Eva')).toHaveTextContent('Bloqueada')
+      expect(screen.queryByText(/ya puede entrar/)).not.toBeInTheDocument()
+    })
+
+    test('dar acceso a quien ya han desbloqueado', async () => {
+      listaNueva((p) => (p.id === '4' ? { activa: false } : {}))
+      render(App)
+      await boton('Dar acceso a Eva')
+      listaNueva((p) => (p.id === '4' ? { con_acceso: true } : {}))
+      await darAcceso()
+      expect(await screen.findByText('Eva ya puede entrar.')).toBeInTheDocument()
+    })
+
+    test('desbloquear a quien ya no tiene cuenta', async () => {
+      render(App)
+      const desbloquear = await boton('Desbloquear a Dani')
+      listaNueva((p) => (p.id === '3' ? { activa: true, con_acceso: false } : {}))
+      await fireEvent.click(desbloquear)
+      expect(
+        await screen.findByText('Bloqueo quitado, pero Dani no tiene cuenta y no puede entrar. Pulsa «Dar acceso».'),
+      ).toBeInTheDocument()
+    })
+
+    test('si la lista no llega, solo se dice lo que se ha hecho', async () => {
+      render(App)
+      await boton('Dar acceso a Eva')
+      sinLista()
+      await darAcceso()
+      expect(await screen.findByText('Cuenta creada.')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent('No hay conexión.')
+      await fireEvent.click(await boton('Desbloquear a Dani'))
+      expect(await screen.findByText('Bloqueo quitado.')).toBeInTheDocument()
+      expect(screen.queryByText(/puede (volver a )?entrar\./)).not.toBeInTheDocument()
+    })
+  })
+
   test('desbloquear', async () => {
     render(App)
-    await fireEvent.click(await boton('Desbloquear a Dani'))
+    const desbloquear = await boton('Desbloquear a Dani')
+    listaNueva((p) => (p.id === '3' ? { activa: true } : {}))
+    await fireEvent.click(desbloquear)
     expect(await screen.findByText('Dani puede volver a entrar.')).toBeInTheDocument()
     expect(enviado()).toEqual([['admin-usuarios', { tipo: 'desbloquear', id: '3' }]])
   })

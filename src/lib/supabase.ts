@@ -13,7 +13,7 @@ export const supabase = createClient(url || 'http://sin-configurar.invalid', cla
 /**
  * Pide a Auth que cambie la contraseña, firmando con ese token. Va sin auth-js porque updateUser() exige una sesión
  * propia y, si al token le quedan menos de 90 s, la renueva: eso dejaría inservible la guardada, que usa la misma
- * renovación. Devuelve null o el fallo; el estado 0 es que Auth no ha podido atenderlo y se puede repetir.
+ * renovación. Devuelve null o el fallo; el estado 0 es que no se ha llegado a Auth, por la red o porque no responde.
  */
 export async function enviarContrasena(
   acceso: string,
@@ -25,7 +25,7 @@ export async function enviarContrasena(
     body: JSON.stringify({ password: contrasena }),
   }).catch(() => null)
   if (respuesta?.ok) return null
-  if (!respuesta || respuesta.status >= 500) return { status: 0 }
+  if (!respuesta || [502, 503, 504].includes(respuesta.status)) return { status: 0 }
   const cuerpo = (await respuesta.json().catch(() => null)) as { error_code?: string } | null
   return { status: respuesta.status, code: cuerpo?.error_code }
 }

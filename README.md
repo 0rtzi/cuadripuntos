@@ -33,10 +33,33 @@ Para fijar la fecha del servidor: `CUADRIPUNTOS_AHORA=2028-01-03T12:00:00+01:00 
 
 Para usar un proyecto de Supabase de verdad, pon sus valores en `.env.local` (ver `.env.example`).
 
+## Preparar un proyecto de Supabase
+
+Con el proyecto recién creado y vacío, tanto para el primer arranque como para restaurar una copia. Los archivos que hay
+que copiar se abren en GitHub, y su botón de copiar se lleva el contenido entero.
+
+1. **Crea las tablas.** En el panel de Supabase, abre **SQL Editor** y ejecuta de uno en uno, por orden, los archivos de
+   `supabase/migrations`: pega el contenido, pulsa **Run**, bórralo y sigue con el siguiente. Con
+   `…02_actividades.sql` y `…03_registros.sql` puede pedirte confirmación porque ve órdenes de borrar. Es lo esperado:
+   acepta, porque ahí solo se definen y no borran nada.
+2. **Cierra el registro.** En la configuración general de **Authentication**, desactiva «Allow new users to sign up» y
+   guarda.
+3. **Despliega la función que gestiona las cuentas.** Sin ella no funcionan «Crear persona» ni «Dar acceso».
+   1. En **Edge Functions**, pulsa **Deploy a new function → Via Editor**.
+   2. Sustituye todo el contenido de `index.ts` por el de `supabase/functions/admin-usuarios/index.ts`.
+   3. Añade en el mismo editor otro archivo que se llame exactamente `logica.ts`, con el contenido de
+      `supabase/functions/admin-usuarios/logica.ts`.
+   4. Como nombre de la función, escribe exactamente `admin-usuarios`.
+   5. Si aparece la opción de comprobar el JWT («Verify JWT»), déjala activada, como viene.
+   6. Pulsa **Deploy function** y espera a que diga que ha terminado. Suele tardar menos de un minuto.
+4. **Conecta la web.** En GitHub, **Settings → Secrets and variables → Actions → Variables**, pon la dirección del
+   proyecto en `VITE_SUPABASE_URL` y su clave *publicable* (la que empieza por `sb_publishable_`, nunca la secreta) en
+   `VITE_SUPABASE_PUBLISHABLE_KEY`. Después, **Actions → Publicar → Run workflow**, con la rama `main`.
+
 ## Primer arranque: quién administra
 
-Solo la primera vez, con el proyecto de Supabase recién creado y sus migraciones aplicadas. **Si vas a restaurar una
-copia, sáltatelo**: la copia ya trae a quien administra.
+Solo la primera vez, con el proyecto ya preparado. **Si vas a restaurar una copia, sáltatelo**: la copia ya trae a quien
+administra.
 
 1. En el panel de Supabase, **Authentication → Users → Add user → Create new user**. El correo es tu usuario seguido de
    `@cuadripuntos.invalid`, en minúsculas; no es un correo de verdad. Elige la contraseña con la que entrarás y deja
@@ -75,10 +98,11 @@ Si Supabase solo ha pausado el proyecto, no hace falta: se reactiva desde su pan
 La copia se restaura **en un proyecto nuevo y vacío**; en uno que ya tenga datos se niega. No borres el proyecto anterior
 hasta comprobar que todo está en el nuevo. No hace falta escribir ninguna clave en ningún archivo.
 
-1. **Crea las tablas.** En el proyecto nuevo de Supabase, abre **SQL Editor** y ejecuta de uno en uno, por orden, los
-   archivos de `supabase/migrations`: pega el contenido, pulsa **Run**, borra y sigue con el siguiente.
+1. **Prepara el proyecto nuevo** con los cuatro pasos de «Preparar un proyecto de Supabase».
 2. **Restaura la copia.** Abre el archivo con un editor de texto sencillo, como el Bloc de notas (no Word), selecciona
-   todo y cópialo. Pega esto en **SQL Editor**, sustituye la línea del medio por lo copiado y pulsa **Run**:
+   todo y cópialo. En **SQL Editor**, abre una consulta nueva y, por precaución, **ponle nombre antes de pegar nada**
+   (por ejemplo, «restaurar»): a las que no lo tienen, Supabase podría ponerles título con una IA y enviarle la copia.
+   Pega esto, sustituye la línea del medio por lo copiado y pulsa **Run**:
 
    ```sql
    select privado.restaurar($copia$
@@ -98,14 +122,15 @@ hasta comprobar que todo está en el nuevo. No hace falta escribir ninguna clave
    ```
 
    Debe salir una fila con tu usuario y tu nombre. Si no sale ninguna, el correo de la cuenta no es tu usuario seguido
-   de `@cuadripuntos.invalid`.
-4. **Conecta la web al proyecto nuevo.** Despliega en él la función `admin-usuarios` (carpeta `supabase/functions`) y
-   desactiva el registro de usuarios nuevos en **Authentication**. En GitHub, **Settings → Secrets and variables →
-   Actions → Variables**, pon la dirección y la clave *publicable* del proyecto nuevo en `VITE_SUPABASE_URL` y
-   `VITE_SUPABASE_PUBLISHABLE_KEY`, y vuelve a ejecutar la acción **Publicar** de la rama `main`.
-5. **Da acceso al resto.** Entra en la web y, en **Administración**, pulsa **Dar acceso** en cada persona y ponle una
+   de `@cuadripuntos.invalid`. Con esto ves qué usuario tenías; crea otra cuenta con él y repite:
+
+   ```sql
+   select usuario from privado.persona where admin;
+   ```
+
+4. **Da acceso al resto.** Entra en la web y, en **Administración**, pulsa **Dar acceso** en cada persona y ponle una
    contraseña nueva. Quien estuviera bloqueado lo sigue estando.
-6. **Borra el rastro.** El editor de Supabase guarda las consultas: borra en su lista las que llevan la copia pegada.
+5. **Borra el rastro.** El editor de Supabase guarda las consultas: borra en su lista las que llevan la copia pegada.
 
 ### Si el archivo no cabe en el editor
 
@@ -120,7 +145,8 @@ puede llegar a ese tamaño. En ese caso, cambia el paso 2 por este, que la pega 
    ```
 
 2. Ve copiando el archivo de principio a fin en trozos de unas 2.000 líneas. Corta siempre entre dos líneas, nunca por la
-   mitad de una. Ejecuta esto una vez por trozo, cambiando el número (1, 2, 3…) y la línea del medio:
+   mitad de una. Ejecuta esto una vez por trozo, en una consulta con nombre, como en el paso 2, y cambiando el número
+   (1, 2, 3…) y la línea del medio:
 
    ```sql
    insert into privado.trozo values (1, $copia$
@@ -142,9 +168,11 @@ puede llegar a ese tamaño. En ese caso, cambia el paso 2 por este, que la pega 
 
 | Mensaje | Qué pasa y qué hacer |
 |---|---|
-| `invalid input syntax for type json` | El texto está cortado o incompleto. Vuelve a copiarlo entero. |
+| `invalid input syntax for type json` | El texto está cortado, o el editor de texto le ha añadido algo. Ábrelo como UTF-8 sin BOM y vuelve a copiarlo entero. |
 | `COPIA_DANADA` | Falta una parte o algo ha cambiado. Vuelve a copiarlo y, si sigue igual, usa otra copia. |
 | `NO_VACIA` | Ese proyecto ya tiene datos. Hace falta uno recién creado, sin hacer el «Primer arranque». |
 | `VERSION_NO_VALIDA` | No es una copia de Cuadripuntos, o es de una versión más moderna de la web que estas migraciones. |
 | `ESTRUCTURA_DISTINTA` | Las tablas no son las de cuando se hizo la copia. Comprueba que has ejecutado todas las migraciones. |
-| `function privado.restaurar(unknown) does not exist` o `schema "privado" does not exist` | Falta el paso 1. |
+| `already exists` | Eso ya estaba ejecutado. Si es una migración, sigue con la siguiente. Si es `trozo`, bórrala con `drop table privado.trozo;` y empieza los trozos de nuevo. |
+| `duplicate key` | Al pegar trozos, ese número ya está usado: comprueba por cuál vas. En «Primer arranque», ya estaba hecho. |
+| `function privado.restaurar(unknown) does not exist` o `schema "privado" does not exist` | Faltan las migraciones: están en «Preparar un proyecto de Supabase». |
