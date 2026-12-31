@@ -3,8 +3,8 @@
 Web privada para una cuadrilla de amigos. Cada uno gana puntos haciendo actividades durante un año; el
 marcador permanece oculto y se descubre al terminar la temporada.
 
-**Estado (2026-12-30):** diseño aprobado y plan de construcción escrito, pendiente de que el usuario lo revise. No hay
-código ni proyecto de Supabase vinculado.
+**Estado (2026-12-31):** primera versión construida y revisada en la rama `primera-version` (tareas 1 a 10 del plan). Falta la
+tarea 11, la puesta en marcha: aún no hay proyecto de Supabase ni nada publicado.
 **Diseño completo:** `docs/superpowers/specs/2026-12-30-cuadripuntos-design.md`. Manda sobre este archivo en reglas,
 pantallas y seguridad.
 **Idioma:** interfaz, documentación y conversación en español.
@@ -58,9 +58,8 @@ pantallas y seguridad.
 
 ## Siguiente paso
 
-Que el usuario revise el plan y elija cómo ejecutarlo: `docs/superpowers/plans/2026-12-30-cuadripuntos-primera-version.md`
-(fases 1 a 4 del diseño). La fase 5, clasificación y destape, necesita su propio plan antes del 6 de enero de 2028.
-El equipo del usuario no tiene Node instalado (comprobado en diciembre de 2026); el plan pide Node 24.15 o posterior.
+Tarea 11 del plan, con el usuario: `docs/superpowers/plans/2026-12-30-cuadripuntos-primera-version.md`. Después, un plan propio
+para la fase 5, clasificación y destape, antes del 6 de enero de 2028. Cómo arrancar la web en local: `README.md`.
 
 ## Dirección visual: «Cuadros y puntos»
 
