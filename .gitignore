@@ -1,0 +1,12 @@
+# Bocetos y notas de trabajo locales
+.superpowers/
+.claude/launch.json
+
+# Dependencias, compilación y variables de entorno
+node_modules/
+dist/
+.env*
+!.env.example
+
+# Copias de seguridad: llevan los datos del grupo y este repositorio es público
+cuadripuntos-*.json

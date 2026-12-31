@@ -1,0 +1,28 @@
+{"huella":"9b8b2af7999a53cf6144622c6837891356dd18e7474277cf0d4ab231f6e67201","version":1,"creada_en":"2027-06-14T10:00:00.654+00:00","tablas":{
+"voto":[
+{"si":true,"persona_id":"40a805fc-24be-401d-9638-70c01fa62dd2","propuesta_id":"1456fbd7-8a20-4f82-9a4f-438741c1b2fd"},
+{"si":true,"persona_id":"8ecb7fa6-4f4e-4c33-af22-0e6e4b6919af","propuesta_id":"1456fbd7-8a20-4f82-9a4f-438741c1b2fd"},
+{"si":true,"persona_id":"40a805fc-24be-401d-9638-70c01fa62dd2","propuesta_id":"e186b189-5708-4f26-ba1c-7a3b075336a0"}
+],
+"valor":[
+{"anio":2027,"puntos":5,"actividad_id":"9750c36f-8e99-4586-9262-e594abd01d58"}
+],
+"persona":[
+{"id":"40a805fc-24be-401d-9638-70c01fa62dd2","admin":true,"color":"#ff5a38","activa":true,"nombre":"Ana","inicial":"A","usuario":"ana"},
+{"id":"8ecb7fa6-4f4e-4c33-af22-0e6e4b6919af","admin":false,"color":"#2b48e0","activa":true,"nombre":"Beñat","inicial":"B","usuario":"benat"}
+],
+"registro":[
+{"id":"43e412d2-8b95-40f1-94fe-c16ad67427a9","fecha":"2027-06-12","creado_en":"2027-06-14T10:00:00.654+00:00","creado_por":"40a805fc-24be-401d-9638-70c01fa62dd2","actividad_id":"9750c36f-8e99-4586-9262-e594abd01d58"}
+],
+"actividad":[
+{"id":"9750c36f-8e99-4586-9262-e594abd01d58","tipo":"compartida","clave":"padel «a 2»","nombre":"Pádel «a 2»","categoria":"deporte","aprobada_el":"2027-06-14","retirada_desde":null}
+],
+"propuesta":[
+{"id":"1456fbd7-8a20-4f82-9a4f-438741c1b2fd","tipo":"alta","autor":"40a805fc-24be-401d-9638-70c01fa62dd2","nombre":"Pádel «a 2»","puntos":5,"aprobada":true,"vence_en":"2027-06-21T10:00:00.654+00:00","votos_no":0,"votos_si":2,"categoria":"deporte","abierta_el":"2027-06-14T10:00:00.654+00:00","cerrada_el":"2027-06-14T10:00:00.654+00:00","actividad_id":"9750c36f-8e99-4586-9262-e594abd01d58","tipo_actividad":"compartida"},
+{"id":"e186b189-5708-4f26-ba1c-7a3b075336a0","tipo":"alta","autor":"40a805fc-24be-401d-9638-70c01fa62dd2","nombre":"Bolos","puntos":3,"aprobada":null,"vence_en":"2027-06-21T10:00:00.654+00:00","votos_no":null,"votos_si":null,"categoria":"planes","abierta_el":"2027-06-14T10:00:00.654+00:00","cerrada_el":null,"actividad_id":null,"tipo_actividad":"compartida"}
+],
+"participacion":[
+{"fecha":"2027-06-12","estado":"confirmada","persona_id":"40a805fc-24be-401d-9638-70c01fa62dd2","registro_id":"43e412d2-8b95-40f1-94fe-c16ad67427a9","actividad_id":"9750c36f-8e99-4586-9262-e594abd01d58"},
+{"fecha":"2027-06-12","estado":"sin_responder","persona_id":"8ecb7fa6-4f4e-4c33-af22-0e6e4b6919af","registro_id":"43e412d2-8b95-40f1-94fe-c16ad67427a9","actividad_id":"9750c36f-8e99-4586-9262-e594abd01d58"}
+]
+}}
