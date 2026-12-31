@@ -1,5 +1,6 @@
 // Supabase de mentira para probar la web en el navegador. SOLO DESARROLLO: datos inventados y en memoria, tokens sin
-// firmar y únicamente lo que usa supabase-js aquí. Arranca con las migraciones reales: `npm run servidor`.
+// firmar y únicamente lo que usan aquí supabase-js y comprobar-secreto.mjs. Arranca con las migraciones reales:
+// `npm run servidor`.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { DOMINIO_INTERNO } from '../src/lib/correo.ts'
 import { manejar, type Accion, type Deps } from '../supabase/functions/admin-usuarios/logica.ts'
@@ -212,6 +213,21 @@ async function atender(peticion: IncomingMessage, url: URL, cuerpo: Record<strin
 
   const funcion = /^POST \/rest\/v1\/rpc\/([^/]+)$/.exec(ruta)?.[1]
   if (funcion) return llamarFuncion(peticion, funcion, cuerpo)
+
+  // Lo que la web no usa y scripts/comprobar-secreto.mjs sí: el registro cerrado y lo que Supabase no deja ver.
+  if (ruta === 'POST /auth/v1/signup') {
+    throw falloAuth(422, 'signup_disabled', 'Signups not allowed for this instance')
+  }
+  if (ruta === 'GET /rest/v1/') throw new Fallo(401, { message: 'Solo con una clave secreta' })
+  const leido = /^GET \/rest\/v1\/(rpc\/)?([^/]+)$/.exec(ruta)
+  if (leido) {
+    if ((peticion.headers['accept-profile'] ?? 'public') !== 'public') {
+      throw new Fallo(406, { code: 'PGRST106', message: 'Invalid schema', details: null, hint: null })
+    }
+    if (leido[1]) return llamarFuncion(peticion, leido[2], Object.fromEntries(url.searchParams))
+    // En public no hay ninguna tabla.
+    throw new Fallo(404, { code: 'PGRST205', message: 'Could not find the table', details: null, hint: null })
+  }
 
   throw new Fallo(404, { message: `Este servidor no imita ${ruta}` })
 }
